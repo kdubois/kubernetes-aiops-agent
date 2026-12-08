@@ -78,7 +78,7 @@ export ANALYSIS_API_KEY="..."   # Any OpenAI-compatible API key
 ./mvnw quarkus:dev -Drun.mode=console   # Interactive console mode
 ```
 
-In production, credentials come from the `kubernetes-agent` Kubernetes Secret. Vault is an optional path: add `vault` to `QUARKUS_PROFILE` and set `VAULT_ADDR` and the Kubernetes auth role. The reference OpenShift deployment uses Vault, bootstrapped by the `progressive-delivery` repository.
+In production, credentials come from the `kubernetes-agent` Kubernetes Secret. Vault is an optional path: add `vault` to `QUARKUS_PROFILE` and set `VAULT_ADDR` and the Kubernetes auth role. The reference OpenShift deployment uses Vault, bootstrapped by the `dark-factory-gitops` repository.
 
 **Profiles:** `dev`, `prod`
 
@@ -130,7 +130,7 @@ Update the image tag in `deployment/kustomization.yaml`, commit, and push. Argo 
 
 ```bash
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/kdubois/kubernetes-agent:v<version> --push .
+  -t ghcr.io/cloud-native-dark-factory/kubernetes-agent:v<version> --push .
 ```
 
 ## Testing
