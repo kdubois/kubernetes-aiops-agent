@@ -1,6 +1,6 @@
 # Software Analysis and Remediation AI Agent
 
-[![Build and Push](https://github.com/kdubois/kubernetes-aiops-agent/actions/workflows/build.yml/badge.svg)](https://github.com/kdubois/kubernetes-aiops-agent/actions/workflows/build.yml)
+[![Build and Push](https://github.com/cloud-native-dark-factory/kubernetes-aiops-agent/actions/workflows/build.yml/badge.svg)](https://github.com/cloud-native-dark-factory/kubernetes-aiops-agent/actions/workflows/build.yml)
 
 An autonomous AI agent for Kubernetes software delivery debugging and remediation, powered by Quarkus LangChain4j. It works with any OpenAI-compatible chat endpoint: OpenAI, Gemini's compatible endpoint, vLLM, LiteLLM, or an internal gateway.
 
@@ -12,14 +12,14 @@ The Kubernetes Agent is an intelligent system that:
 - **Analyzes** logs, metrics, events, and rollout status
 - **Aggregates** metrics across every stable and canary pod — latency quantiles, window latency, and heap take the worst pod, so a regression on any single pod is visible even when a canary scale-up adds healthy pods to the average
 - **Identifies** root causes of issues
-- **Delegates** fixes to the sandboxed [remediation-agent](https://github.com/kdubois/remediation-agent) service, which creates GitHub pull requests or issues
+- **Delegates** fixes to the sandboxed [remediation-agent](https://github.com/cloud-native-dark-factory/sandbox-coding-agent) service, which creates GitHub pull requests or issues
 - **Integrates** with Argo Rollouts for canary analysis
 
 ## Testing
 
-The agent can analyze and diagnose production issues. The [demo application](https://github.com/kdubois/argo-rollouts-aiops-dashboard) has a load generator and images for four scenarios, including a NullPointerException, a memory leak, and a metrics-only latency drift.
+The agent can analyze and diagnose production issues. The [demo application](https://github.com/cloud-native-dark-factory/dark-factory-dashboard) has a load generator and images for four scenarios, including a NullPointerException, a memory leak, and a metrics-only latency drift.
 
-See the [demo script](https://github.com/kdubois/argo-rollouts-aiops-dashboard/blob/main/DEMO_SCRIPT.md) for detailed scenarios:
+See the [demo script](https://github.com/cloud-native-dark-factory/dark-factory-dashboard/blob/main/DEMO_SCRIPT.md) for detailed scenarios:
 - **Happy Path**: Successful deployment with AI analysis
 - **NullPointerException Bug**: Bug detection with automatic rollback and PR creation
 - **Memory Leak**: Performance issue detection with automatic rollback
@@ -40,8 +40,8 @@ The normal suite never runs the evaluation because it calls the live model; `Ana
 
 ```bash
 # Check the scenario endpoints of a locally reachable demo app
-git clone https://github.com/kdubois/argo-rollouts-aiops-dashboard
-cd argo-rollouts-aiops-dashboard
+git clone https://github.com/cloud-native-dark-factory/dark-factory-dashboard
+cd dark-factory-dashboard
 kubectl port-forward -n quarkus-demo svc/quarkus-demo-stable 8080:8080 &
 ./test-scenarios.sh
 ```
@@ -59,7 +59,7 @@ kubectl port-forward -n quarkus-demo svc/quarkus-demo-stable 8080:8080 &
 ### Remediation Capabilities
 
 After a rollback decision with a repository URL configured, the agent delegates the fix to the
-[remediation-agent](https://github.com/kdubois/remediation-agent) service over A2A. Remediation is triggered after the
+[remediation-agent](https://github.com/cloud-native-dark-factory/sandbox-coding-agent) service over A2A. Remediation is triggered after the
 decision event is published, on the final (post-escalation) result, and hands off to a
 background A2A call, so the analysis response returns to Argo Rollouts immediately.
 
@@ -72,7 +72,7 @@ The remote remediation agent:
 - **Evidence-bearing PRs**: pull requests carry the test results, files changed, model, sandbox name and duration
 - **Issues for operational problems**: OOM, memory leaks and other operational signals open a GitHub issue instead
 
-The sandboxed flow is defined in the [remediation-agent repository](https://github.com/kdubois/remediation-agent); this
+The sandboxed flow is defined in the [remediation-agent repository](https://github.com/cloud-native-dark-factory/sandbox-coding-agent); this
 service only composes the request from the analysis result and reports the outcome through the activity events.
 When the remediation agent is not configured, the rollback decision stands on its own.
 
@@ -175,7 +175,7 @@ The project uses GitHub Actions for automated builds and deployments:
 
 - **Automated Builds**: Every push to `main` triggers a build, runs tests, and pushes container images to GitHub Container Registry (GHCR)
 - **Pull Request Validation**: PRs are built and tested automatically without pushing images
-- **Container Images**: Available at `ghcr.io/kdubois/kubernetes-agent`
+- **Container Images**: Available at `ghcr.io/cloud-native-dark-factory/kubernetes-agent`
 - **Dependency Management**: Dependabot automatically creates PRs for Maven dependencies, GitHub Actions, and Docker base images
 
 Container images are tagged with:
@@ -215,8 +215,8 @@ The agent runs on any Kubernetes cluster with the Argo Rollouts CRDs installed. 
 
 ```bash
 ./mvnw clean package -Dquarkus.profile=prod
-docker build -f src/main/docker/Dockerfile.jvm -t ghcr.io/kdubois/kubernetes-agent:latest .
-docker push ghcr.io/kdubois/kubernetes-agent:latest
+docker build -f src/main/docker/Dockerfile.jvm -t ghcr.io/cloud-native-dark-factory/kubernetes-agent:latest .
+docker push ghcr.io/cloud-native-dark-factory/kubernetes-agent:latest
 ```
 
 Or build and push with Quarkus:
@@ -225,7 +225,7 @@ Or build and push with Quarkus:
 ./mvnw quarkus:image-push -Dquarkus.container-image.build=true -Dquarkus.profile=prod
 ```
 
-The prebuilt image is `ghcr.io/kdubois/kubernetes-agent:main`.
+The prebuilt image is `ghcr.io/cloud-native-dark-factory/kubernetes-agent:main`.
 
 ### 2. Create the secret
 
@@ -285,9 +285,9 @@ curl http://localhost:8080/q/health
 CONTEXT=my-context AGENT_NAMESPACE=argo-rollouts NAMESPACE=my-app ./smoke-test.sh
 ```
 
-### Using the progressive-delivery example
+### Using the dark-factory-gitops example
 
-[`progressive-delivery`](https://github.com/kdubois/progressive-delivery) is one way to instantiate the whole stack: Argo CD, Argo Rollouts, this agent, the remediation agent, and a demo application, with the reference OpenShift configuration. The agent does not depend on it; deploy it on its own with the manifests above and point the AnalysisTemplate at its Service.
+[`dark-factory-gitops`](https://github.com/cloud-native-dark-factory/dark-factory-gitops) is one way to instantiate the whole stack: Argo CD, Argo Rollouts, this agent, the remediation agent, and a demo application, with the reference OpenShift configuration. The agent does not depend on it; deploy it on its own with the manifests above and point the AnalysisTemplate at its Service.
 
 ## Usage
 
@@ -554,7 +554,7 @@ See [src/test/README.md](src/test/README.md) for detailed testing documentation.
 
 ```bash
 docker buildx build --platform linux/amd64,linux/arm64 \
-	-t ghcr.io/kdubois/kubernetes-agent:latest \
+	-t ghcr.io/cloud-native-dark-factory/kubernetes-agent:latest \
 	--push .
 ```
 
@@ -616,7 +616,7 @@ export ANALYSIS_MODEL="gemma-2-9b-it"
 ## Support
 
 For issues or questions:
-- **GitHub Issues**: [Create an issue](https://github.com/kdubois/kubernetes-aiops-agent/issues)
+- **GitHub Issues**: [Create an issue](https://github.com/cloud-native-dark-factory/kubernetes-aiops-agent/issues)
 - **Documentation**: see [AGENTS.md](AGENTS.md) for the development guide
 
 

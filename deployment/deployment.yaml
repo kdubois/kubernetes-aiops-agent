@@ -17,7 +17,7 @@ spec:
       serviceAccountName: kubernetes-agent
       containers:
         - name: agent
-          image: ghcr.io/kdubois/kubernetes-agent:main
+          image: ghcr.io/cloud-native-dark-factory/kubernetes-agent:main
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
