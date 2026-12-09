@@ -1,7 +1,7 @@
 package dev.kevindubois.rollout.agent.api;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.kevindubois.rollout.agent.analysis.AnalysisEscalation;
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
@@ -14,8 +14,6 @@ import dev.kevindubois.rollout.agent.k8s.PodDataResult;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
-import io.restassured.config.ObjectMapperConfig;
-import io.restassured.config.RestAssuredConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,12 +46,7 @@ import static org.mockito.Mockito.when;
 @QuarkusTestResource(value = WireMockExtension.class, restrictToAnnotatedClass = true)
 class AnalysisPipelineTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final ObjectMapper LENIENT_MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    private static final RestAssuredConfig REST_CONFIG = RestAssuredConfig.config()
-            .objectMapperConfig(ObjectMapperConfig.objectMapperConfig()
-                    .jackson2ObjectMapperFactory((type, s) -> LENIENT_MAPPER));
+    private static final ObjectMapper MAPPER = new JsonMapper();
     private static final String NAMESPACE = "test-ns";
 
     @InjectMock
@@ -336,7 +329,6 @@ class AnalysisPipelineTest {
                         .withBody("{\"error\":{\"message\":\"Invalid request\",\"type\":\"invalid_request_error\"}}")));
 
         given()
-                .config(REST_CONFIG)
                 .contentType("application/json")
                 .body(Map.of(
                         "userId", "test-user",
@@ -461,7 +453,6 @@ class AnalysisPipelineTest {
         }
 
         return given()
-                .config(REST_CONFIG)
                 .contentType("application/json")
                 .body(Map.of(
                         "userId", "test-user",

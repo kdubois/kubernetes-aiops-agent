@@ -18,18 +18,18 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
-        <quarkus.platform.version>3.40.1.1</quarkus.platform.version>
-        <quarkus-langchain4j.version>1.15.1</quarkus-langchain4j.version>
-        <a2a-sdk.version>1.4.0.Final</a2a-sdk.version>
+        <quarkus.platform.version>4.0.1</quarkus.platform.version>
+        <quarkus-langchain4j.version>2.0.0</quarkus-langchain4j.version>
+        <a2a-sdk.version>1.5.1.Final</a2a-sdk.version>
         <skipITs>true</skipITs>
-        <surefire-plugin.version>3.6.1</surefire-plugin.version>
+        <surefire-plugin.version>3.5.6</surefire-plugin.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>io.quarkus</groupId>
-                <artifactId>quarkus-bom</artifactId>
+                <groupId>${quarkus.platform.group-id}</groupId>
+                <artifactId>${quarkus.platform.artifact-id}</artifactId>
                 <version>${quarkus.platform.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
@@ -81,7 +81,6 @@
         <dependency>
             <groupId>io.quarkiverse.vault</groupId>
             <artifactId>quarkus-vault</artifactId>
-            <version>4.10.0</version>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
@@ -108,7 +107,7 @@
             <artifactId>langchain4j-agentic-a2a</artifactId>
         </dependency>
         <!-- A2A server: JSON-RPC transport with Quarkus route registration.
-             Same generation (org.a2aproject.sdk 1.4.x) the langchain4j-agentic
+             Same generation (org.a2aproject.sdk 1.5.x) the langchain4j-agentic
              A2A client speaks. -->
         <dependency>
             <groupId>org.a2aproject.sdk</groupId>
@@ -188,8 +187,8 @@
 
         <!-- WireMock for HTTP mocking -->
         <dependency>
-            <groupId>com.github.tomakehurst</groupId>
-            <artifactId>wiremock-jre8-standalone</artifactId>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
             <version>3.0.1</version>
             <scope>test</scope>
         </dependency>

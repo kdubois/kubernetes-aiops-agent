@@ -1,7 +1,8 @@
 package dev.kevindubois.rollout.agent.observability;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
 import dev.kevindubois.rollout.agent.analysis.IssueCategory;
 import io.quarkus.test.junit.QuarkusTest;
@@ -20,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @QuarkusTest
 class ActivityEventsTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new JsonMapper();
 
     @Inject
     ActivityEvents activityEvents;
@@ -53,10 +54,10 @@ class ActivityEventsTest {
 
         JsonNode rows = MAPPER.readTree(metrics.details());
         assertThat(rows).hasSize(2);
-        assertThat(rows.get(0).path("name").asText()).isEqualTo("errorRate");
-        assertThat(rows.get(0).path("canary").asText()).isEqualTo("0.9%");
-        assertThat(rows.get(0).path("stable").asText()).isEqualTo("1.0%");
-        assertThat(rows.get(0).path("verdict").asText()).isEqualTo("pass");
+        assertThat(rows.get(0).path("name").asString()).isEqualTo("errorRate");
+        assertThat(rows.get(0).path("canary").asString()).isEqualTo("0.9%");
+        assertThat(rows.get(0).path("stable").asString()).isEqualTo("1.0%");
+        assertThat(rows.get(0).path("verdict").asString()).isEqualTo("pass");
     }
 
     @Test
