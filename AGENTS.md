@@ -1,6 +1,8 @@
 # Kubernetes Agent Development Guide
 
-Quarkus-based autonomous AI agent that analyzes Kubernetes rollouts, decides promote/rollback, and delegates remediation to the sandboxed remediation-agent service over A2A. This is an experimental project — prioritize simplicity over backwards compatibility.
+Repository: `cloud-native-dark-factory/kubernetes-aiops-agent` (container image `ghcr.io/cloud-native-dark-factory/kubernetes-agent`).
+
+Quarkus-based autonomous AI agent that analyzes Kubernetes rollouts and CI preview deployments, coordinates LLM analysis with a `/v1/systemone` decision model, and delegates remediation to `sandbox-coding-agent` over A2A. This is an experimental project: prioritize simplicity over backwards compatibility.
 
 Do not create summary or migration documents. If a change is made, update the relevant code and documentation in place.
 
@@ -63,7 +65,7 @@ deployment/
 
 ## Prerequisites
 
-Java 25+, Maven 3.8+, kubectl/oc, an API key for any OpenAI-compatible endpoint, Kubernetes cluster with Argo Rollouts + `rollouts-plugin-metric-ai`. Optionally a `TYPESAFE_API_KEY` for the decision-model grader (without it the pause gate uses the self-reported confidence).
+Java 25+, Maven 3.8+, kubectl/oc, an API key for any OpenAI-compatible endpoint, Kubernetes cluster with Argo Rollouts + `rollouts-plugin-metric-ai`. For the `/v1/systemone` decision-model grader, point `quarkus.langchain4j.typesafe.decisionmodel.base-url` and `model-name` at a self-hosted Ollaya container with `TYPESAFE_API_KEY=local` (or supply a hosted `TYPESAFE_API_KEY`; when the key is unset or `"missing"`, `AnalysisGrader` disables itself and `PauseGate` uses self-reported confidence).
 
 ## Development
 
