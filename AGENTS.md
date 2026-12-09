@@ -8,7 +8,7 @@ Do not create summary or migration documents. If a change is made, update the re
 
 ## Overview
 
-**Stack:** Quarkus 3.x, LangChain4j declarative agents, Fabric8 Kubernetes client, A2A protocol
+**Stack:** Quarkus 4.x, LangChain4j declarative agents, Fabric8 Kubernetes client, A2A protocol
 
 **Principles:**
 1. Use declarative annotations (`@Agent`, `@LoopAgent`, `@SequenceAgent`, `@ParallelAgent`)

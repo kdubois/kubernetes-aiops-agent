@@ -1,6 +1,6 @@
 package dev.kevindubois.rollout.agent.observability;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;

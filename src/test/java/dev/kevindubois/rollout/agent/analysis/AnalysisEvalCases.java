@@ -1,7 +1,8 @@
 package dev.kevindubois.rollout.agent.analysis;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,8 +30,7 @@ final class AnalysisEvalCases {
     record EvalFile(String description, List<EvalCase> cases) {
     }
 
-    private static final ObjectMapper MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper MAPPER = new JsonMapper();
 
     private AnalysisEvalCases() {
     }
@@ -46,7 +46,9 @@ final class AnalysisEvalCases {
             }
             return cases;
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to parse analysis-eval.json", e);
+            throw new UncheckedIOException("Failed to read analysis-eval.json", e);
+        } catch (JacksonException e) {
+            throw new IllegalStateException("Failed to parse analysis-eval.json", e);
         }
     }
 

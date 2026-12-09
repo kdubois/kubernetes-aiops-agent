@@ -1,6 +1,6 @@
 package dev.kevindubois.rollout.agent.remediation;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import dev.kevindubois.rollout.agent.observability.ActivityEvents;
 import dev.kevindubois.rollout.agent.remediation.a2a.RemediationA2AAgentProducer;
 import dev.kevindubois.rollout.agent.remediation.a2a.RemediationRequest;
