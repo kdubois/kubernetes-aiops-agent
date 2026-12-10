@@ -12,7 +12,9 @@ import java.util.concurrent.TimeoutException;
 
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
 import dev.kevindubois.rollout.agent.analysis.AnalysisOutcome;
+import dev.kevindubois.rollout.agent.analysis.FactoryDecisionPolicy;
 import dev.kevindubois.rollout.agent.analysis.PauseGate;
+import dev.kevindubois.rollout.agent.analysis.RoutingContext;
 import dev.kevindubois.rollout.agent.observability.ActivityEvents;
 import dev.kevindubois.rollout.agent.analysis.AnalysisService;
 import dev.langchain4j.service.output.OutputParsingException;
@@ -26,6 +28,9 @@ public class KubernetesAgentResource {
 
     @Inject
     AnalysisService analysisService;
+
+    @Inject
+    FactoryDecisionPolicy decisionPolicy;
 
     @Inject
     ActivityEvents activityEvents;
@@ -46,10 +51,12 @@ public class KubernetesAgentResource {
             String stableSelector = contextValue(context, "stableSelector", "role=stable");
             String canarySelector = contextValue(context, "canarySelector", "role=canary");
             PauseGate pauseGate = PauseGate.fromMap(context);
+            RoutingContext routingContext = RoutingContext.fromMap(context, decisionPolicy.defaultRepairBudget());
             String prompt = buildPrompt(request);
 
             AnalysisOutcome outcome = analysisService.analyze(
-                    prompt, namespace, stableSelector, canarySelector, rolloutName, repoUrl, baseBranch, pauseGate);
+                    prompt, namespace, stableSelector, canarySelector, rolloutName, repoUrl, baseBranch,
+                    pauseGate, routingContext);
             AnalysisResult result = outcome.result();
 
             KubernetesAgentResponse response = new KubernetesAgentResponse(
@@ -59,7 +66,8 @@ public class KubernetesAgentResource {
                     result.promote(),
                     result.confidence(),
                     outcome.pausedRollout(),
-                    null
+                    null,
+                    outcome.action() != null ? outcome.action().wireName() : null
             );
 
             return Response.ok(response).build();

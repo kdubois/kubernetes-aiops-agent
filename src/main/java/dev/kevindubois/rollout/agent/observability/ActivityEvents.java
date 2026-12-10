@@ -2,6 +2,8 @@ package dev.kevindubois.rollout.agent.observability;
 
 import tools.jackson.databind.ObjectMapper;
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
+import dev.kevindubois.rollout.agent.analysis.FactoryDecision;
+import dev.kevindubois.rollout.agent.analysis.GraderVerdict;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -151,21 +153,43 @@ public class ActivityEvents {
      */
     public void analysisDecided(AnalysisResult result, int effectiveConfidence, Double qualityProbability,
                                 boolean gateTriggered) {
+        analysisDecided(result, effectiveConfidence, qualityProbability, gateTriggered, null);
+    }
+
+    /**
+     * Publishes the decision alongside the routed {@link FactoryDecision} and
+     * atomic System One probabilities when available.
+     */
+    public void analysisDecided(AnalysisResult result, int effectiveConfidence, Double qualityProbability,
+                                boolean gateTriggered, FactoryDecision factoryDecision) {
         String decision = result.promote() ? "Continue rollout" : "Rollback canary";
         String combination = qualityProbability != null
                 ? String.format(" (analysis %d/100, quality check %d/100)",
                         result.confidence(), (int) Math.round(qualityProbability * 100))
                 : "";
+        String routingSuffix = "";
+        if (factoryDecision != null) {
+            GraderVerdict v = factoryDecision.verdict();
+            if (v != null) {
+                routingSuffix = String.format(" [action=%s, mode=%s, contradicted=%.2f, sufficient=%.2f]",
+                        factoryDecision.action().wireName(),
+                        v.failureMode().optionName(),
+                        v.contradicted(),
+                        v.sufficient());
+            } else {
+                routingSuffix = String.format(" [action=%s]", factoryDecision.action().wireName());
+            }
+        }
         String detail;
         if (gateTriggered) {
-            detail = String.format("effective confidence %d/100%s — held for human review",
-                    effectiveConfidence, combination);
+            detail = String.format("effective confidence %d/100%s — held for human review%s",
+                    effectiveConfidence, combination, routingSuffix);
         } else if (result.promote()) {
-            detail = String.format("effective confidence %d/100%s — canary proceeds",
-                    effectiveConfidence, combination);
+            detail = String.format("effective confidence %d/100%s — canary proceeds%s",
+                    effectiveConfidence, combination, routingSuffix);
         } else {
-            detail = String.format("effective confidence %d/100%s — canary will be rolled back",
-                    effectiveConfidence, combination);
+            detail = String.format("effective confidence %d/100%s — canary will be rolled back%s",
+                    effectiveConfidence, combination, routingSuffix);
         }
         store.publish("DECISION", decision, detail);
     }

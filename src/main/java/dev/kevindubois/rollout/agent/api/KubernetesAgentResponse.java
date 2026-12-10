@@ -10,8 +10,9 @@ import java.util.Objects;
  * @param remediation   Recommended remediation steps
  * @param promote       Whether to promote the canary deployment
  * @param confidence    Confidence score between 0 and 100 (inclusive)
- * @param pausedRollout Rollout paused by the uncertainty gate, if any (nullable)
+ * @param pausedRollout Rollout paused by the uncertainty or final-measurement gate, if any (nullable)
  * @param error         Short error message when the analysis failed, null on success
+ * @param action        Routed factory action ({@code promote}, {@code gather_more_evidence}, {@code repair}, {@code stop}), nullable on error
  */
 public record KubernetesAgentResponse(
     String analysis,
@@ -20,7 +21,8 @@ public record KubernetesAgentResponse(
     boolean promote,
     int confidence,
     String pausedRollout,
-    String error
+    String error,
+    String action
 ) {
     /**
      * Compact canonical constructor with validation.
@@ -54,5 +56,23 @@ public record KubernetesAgentResponse(
                 error = null;
             }
         }
+        if (action != null) {
+            action = action.trim();
+            if (action.isEmpty()) {
+                action = null;
+            }
+        }
+    }
+
+    /** Backwards-compatible constructor omitting the factory action field. */
+    public KubernetesAgentResponse(
+            String analysis,
+            String rootCause,
+            String remediation,
+            boolean promote,
+            int confidence,
+            String pausedRollout,
+            String error) {
+        this(analysis, rootCause, remediation, promote, confidence, pausedRollout, error, null);
     }
 }

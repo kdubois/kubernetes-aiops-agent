@@ -76,6 +76,8 @@ public interface AnalysisAgent {
         - Crash loops or canary pods in a terminal failure state (CrashLoopBackOff, ImagePullBackOff, Error)
         - Sustained high latency (p95 > 1.5x stable OR p99 > 2x stable OR worstPodLatency > 1.5x stable),
           even when the error rate is unchanged: a metrics-only regression is still a regression
+        - Sharp business/conversion metric drop on canary compared to stable or stated SLO (e.g. signup
+          conversion collapsing near zero) even when HTTP status is 200 and logs have no errors (classify as CODE_BUG)
 
         PROMOTE if ALL of these are true:
         - No critical errors/exceptions in canary logs

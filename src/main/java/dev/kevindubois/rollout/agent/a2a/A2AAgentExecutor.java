@@ -17,7 +17,9 @@ import java.util.Map;
 import dev.kevindubois.rollout.agent.analysis.AnalysisOutcome;
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
 import dev.kevindubois.rollout.agent.analysis.AnalysisService;
+import dev.kevindubois.rollout.agent.analysis.FactoryDecisionPolicy;
 import dev.kevindubois.rollout.agent.analysis.PauseGate;
+import dev.kevindubois.rollout.agent.analysis.RoutingContext;
 import dev.kevindubois.rollout.agent.observability.ActivityEvents;
 
 /**
@@ -33,6 +35,9 @@ public class A2AAgentExecutor {
 
     @Inject
     AnalysisService analysisService;
+
+    @Inject
+    FactoryDecisionPolicy decisionPolicy;
 
     @Inject
     ActivityEvents activityEvents;
@@ -58,10 +63,11 @@ public class A2AAgentExecutor {
                     String stableSelector = extractMetadataValue(metadata, "stableSelector", "role=stable");
                     String canarySelector = extractMetadataValue(metadata, "canarySelector", "role=canary");
                     PauseGate pauseGate = PauseGate.fromMap(metadata);
+                    RoutingContext routingContext = RoutingContext.fromMap(metadata, decisionPolicy.defaultRepairBudget());
 
                     AnalysisOutcome outcome = analysisService.analyze(
                             messageContent, namespace, stableSelector, canarySelector,
-                            rolloutName, repoUrl, baseBranch, pauseGate);
+                            rolloutName, repoUrl, baseBranch, pauseGate, routingContext);
 
                     emitter.addArtifact(List.of(new TextPart(formatAnalysisResult(outcome))),
                             null, "analysis", null);

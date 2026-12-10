@@ -102,11 +102,17 @@ Two endpoints serve the human decision on a gate-held rollout, both defaulting t
 
 Both publish `PROMOTE` / `ABORT` activity events and return a `ControlResult` JSON body (`action`, `namespace`, `rollout`, `error`). Promote needs patch permission on rollouts; abort additionally needs patch on `rollouts/status`. Extend the namespaced pause Role with the `rollouts/status` resource.
 
-### Analysis grader (decision-model second opinion)
+### Analysis grader and factory routing
 
-The confidence the analysis LLM reports about itself is not always calibrated. After the analysis pass, a decision model grades the conclusion with two yes/no questions over a condensed form of the diagnostic data plus the conclusion: does any evidence contradict the conclusion, and is there enough data to verify it? The answers map onto a three-way verdict on the supported-probability scale the gate consumes — contradicted stays below the 0.30 veto bar (escalation, confidence drop), evidence too thin to verify lands in the neutral band (the self-reported confidence stands; the next measurement is the remedy, not a human), and a verified conclusion reaches 0.5 and above. The grader state carries the decision thresholds the analysis judged against and the action semantics (promote continues to the next measurement, rollback aborts), so "supported" means checkable against the stated policy rather than statistically proven — without that framing, a correct conclusion built on an early-canary sample read as disputed and the gate held healthy rollouts. The sufficiency question names the sample floor (`analysis.sample.min-requests`, default 500 requests in the measurement window), so the grader judges the canary against a fixed threshold instead of comparing it with the stable pods' much larger lifetime total; a repeated canary-only exception counts as enough evidence for a rollback even when its rate is low. A confident analysis the grader contradicts pauses the rollout; a doubted-but-actually-fine analysis promotes as before when the grader agrees.
+The confidence the analysis LLM reports about itself is not always calibrated. After the analysis pass, `AnalysisGrader` sends three parallel atomic questions in one `/v1/systemone` request over a compact structured JSON state (under 700 tokens) containing deterministic threshold checks computed in Java, rollout status, metrics, and signal-filtered logs:
 
-The grader degrades gracefully: without the decision-model key (`TYPESAFE_API_KEY`), on a call failure, or on a timeout it disables itself and the gate falls back to the self-reported confidence — the grader never fails the measurement. The response contract is unchanged: `confidence` stays the self-reported value; the pause gate and the `DECISION` event reflect the effective confidence, with both values logged next to each other.
+- `conclusion_contradicted` (`noul` with explicit true/false criteria): whether the observed metrics or logs contradict the proposed promote or rollback decision.
+- `evidence_sufficient` (`noul` with explicit true/false criteria): whether the canary sample meets `analysis.sample.min-requests` (default 500) or shows a deterministic crash, exception, OOM, latency spike, or business conversion drop.
+- `failure_mode` (`choice`): `healthy`, `code_defect`, `business_regression`, or `operational_failure`.
+
+`FactoryDecisionPolicy` combines those calibrated probabilities with deterministic retry-budget state (`attempt < repairBudget`, default 3) in Java to route each measurement to `promote`, `gather_more_evidence`, `repair`, or `stop`. Thin early samples route to `gather_more_evidence` without triggering `RemediationAgent`; on a final measurement (`finalMeasurement: true`), insufficient evidence blocks unverified 100% promotion. Operational failures and exhausted repair budgets route to `stop`.
+
+Point `TYPESAFE_BASE_URL` and `TYPESAFE_MODEL` at a self-hosted Ollaya container (for example `http://ollaya.openshift-gitops.svc.cluster.local:11435` with `TYPESAFE_MODEL=dark-factory-grader` and `TYPESAFE_API_KEY=local`), or supply a hosted `TYPESAFE_API_KEY` for `https://api.typesafe.ai`. On hosted TypeSafe without a key, or on a call failure or timeout, the grader disables itself and `AnalysisService` falls back to the analysis result without failing the measurement.
 
 Every grade is published as a `QUALITY_CHECK` activity event with the score and the finding — `passed` (≥ 50/100, the evidence backs the conclusion), `neutral` (30–50, the evidence is too thin to decide), or `failed` (below 30/100, the evidence contradicts the conclusion). The evidence itself is gathered as a window: metrics are scraped twice with `analysis.sample.window-seconds` (default 10) between them, and the analysis judges the delta — the requests, errors and latency observed during the measurement, unaffected by pod warmup. The window reports the fleet mean and the worst pod's mean latency; the worst pod is the signal because freshly scaled-up canary pods would otherwise dilute a single slow pod back to baseline. The window extends while the canary sample is below `analysis.sample.min-requests` (default 500 — an error rate over a handful of requests is noise), bounded by `analysis.sample.max-waits`; each extension shows in the feed as a "Gathering more canary evidence" event. The event order tells the story: the `CONFIDENCE_SCORE` event publishes the model's self-reported confidence right after its conclusion, the quality check grades it next, and the `DECISION` event announces the effective confidence with both inputs. When the escalation tier re-analyzes a failed conclusion, the `MODEL_ESCALATION` event names both models and their decisions, e.g. `glm-5-3 said continue (95/100), quality check failed at 29/100 — DeepSeek-V4.1 re-analyzed: continue (85/100)`. The model names come from the configuration (`quarkus.langchain4j.openai.chat-model.model-name` and `quarkus.langchain4j.openai.secondopinion.chat-model.model-name`), so the events always name the models actually in use.
 
@@ -499,7 +505,12 @@ kubernetes-agent/
 │   │   ├── MetricsDataAgent.java     # Metrics gathering
 │   │   ├── DataCombinerAgent.java    # Combine data sources
 │   │   ├── AnalysisAgent.java        # AI analysis and promote/rollback decision
-│   │   ├── AnalysisGrader.java       # Decision-model second opinion and verdict
+│   │   ├── AnalysisGrader.java       # System One atomic grader (3 parallel questions)
+│   │   ├── FactoryDecisionPolicy.java # Deterministic Java routing (promote/gather/repair/stop)
+│   │   ├── GraderVerdict.java        # Atomic probabilities and verdict banding
+│   │   ├── FailureMode.java          # Canary failure mode enum
+│   │   ├── FactoryAction.java        # Routed action enum
+│   │   ├── RoutingContext.java       # Retry attempt, budget, and final-measurement guard
 │   │   ├── AnalysisEscalation.java   # Second-opinion re-analysis on a failed grade
 │   │   ├── SecondOpinionAnalysisAgent.java
 │   │   └── PauseGate.java            # Uncertainty pause policy
@@ -539,10 +550,15 @@ ANALYSIS_API_KEY=... ANALYSIS_BASE_URL=... ANALYSIS_MODEL=... \
   ./mvnw test -Dtest=AnalysisEvalTest -Danalysis.eval=true
 ```
 
-The live grader and escalation evaluation is opt-in as well:
+The live grader and System One benchmarks are opt-in as well:
 
 ```bash
-ANALYSIS_API_KEY=... TYPESAFE_API_KEY=... ANALYSIS_SECOND_OPINION_MODEL=... \
+# Deterministic System One benchmark (e.g. local Ollaya on CPU)
+TYPESAFE_BASE_URL=http://localhost:11435 TYPESAFE_MODEL=dark-factory-grader TYPESAFE_API_KEY=local \
+  ./mvnw test -Dtest=SystemOneBenchmarkTest -Dsystemone.eval=true
+
+# End-to-end LLM analysis + System One grader + escalation
+ANALYSIS_API_KEY=... TYPESAFE_BASE_URL=http://localhost:11435 TYPESAFE_MODEL=dark-factory-grader TYPESAFE_API_KEY=local \
   ./mvnw test -Dtest=GraderEvalTest -Dgrader.eval=true
 ```
 
