@@ -47,9 +47,26 @@ class GraderEvalTest {
     @Inject
     Config config;
 
+    /**
+     * Representative 6-case handoff set covering every FactoryAction and failure mode
+     * without re-spending chat LLM tokens on all 18 cases (which AnalysisEvalTest and
+     * zero-LLM-token SystemOneBenchmarkTest already cover). Pass -Dgrader.eval.all=true
+     * to run all cases.
+     */
+    private static final java.util.Set<String> REPRESENTATIVE_CASES = java.util.Set.of(
+            "healthy-canary",
+            "early-canary-thin-metrics",
+            "npe-in-canary",
+            "latency-drift-in-canary",
+            "silent-business-regression-zero-signups-30s-window",
+            "memory-leak-in-canary");
+
     @Test
     void measureGraderSeparation() throws Exception {
-        List<AnalysisEvalCases.EvalCase> cases = AnalysisEvalCases.load();
+        boolean runAll = Boolean.parseBoolean(System.getProperty("grader.eval.all", "false"));
+        List<AnalysisEvalCases.EvalCase> cases = AnalysisEvalCases.load().stream()
+                .filter(c -> runAll || REPRESENTATIVE_CASES.contains(c.name()))
+                .toList();
         AnalysisAgent agent = AgenticServices.agentBuilder(AnalysisAgent.class)
                 .chatModel(chatModel)
                 .build();

@@ -44,19 +44,23 @@ final class AnalysisEvalCases {
     }
 
     static List<EvalCase> load() {
-        try (InputStream in = AnalysisEvalCases.class.getResourceAsStream("/analysis-eval.json")) {
+        return load("/analysis-eval.json");
+    }
+
+    static List<EvalCase> load(String resourcePath) {
+        try (InputStream in = AnalysisEvalCases.class.getResourceAsStream(resourcePath)) {
             if (in == null) {
-                throw new IllegalStateException("analysis-eval.json not found on the classpath");
+                throw new IllegalStateException(resourcePath + " not found on the classpath");
             }
             List<EvalCase> cases = MAPPER.readValue(in, EvalFile.class).cases();
             if (cases == null) {
-                throw new IllegalStateException("analysis-eval.json contains no cases");
+                throw new IllegalStateException(resourcePath + " contains no cases");
             }
             return cases;
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to read analysis-eval.json", e);
+            throw new UncheckedIOException("Failed to read " + resourcePath, e);
         } catch (JacksonException e) {
-            throw new IllegalStateException("Failed to parse analysis-eval.json", e);
+            throw new IllegalStateException("Failed to parse " + resourcePath, e);
         }
     }
 

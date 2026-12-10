@@ -134,12 +134,12 @@ echo ""
 
 echo "3. Error log check"
 if [[ "$MODE" == "k8s" ]]; then
-    ERROR_COUNT=$(_kubectl logs deployment/kubernetes-agent --tail=100 | grep -c " ERROR " || true)
+    ERROR_COUNT=$(_kubectl logs deployment/kubernetes-agent --since=2m | grep -c " ERROR " || true)
     if [[ "$ERROR_COUNT" -eq 0 ]]; then
-        pass "no ERROR lines in last 100 log lines"
+        pass "no ERROR lines in last 2m of logs"
     else
         fail "$ERROR_COUNT ERROR line(s) in recent logs"
-        _kubectl logs deployment/kubernetes-agent --tail=100 | grep " ERROR " | tail -5
+        _kubectl logs deployment/kubernetes-agent --since=2m | grep " ERROR " | tail -5
     fi
 else
     echo "  ⏭  skipped in local mode (check your terminal)"

@@ -56,7 +56,8 @@ class SystemOneBenchmarkTest {
         String modelName = config.getOptionalValue(
                 "quarkus.langchain4j.typesafe.decisionmodel.decision-model.model-name", String.class)
                 .orElse("unknown");
-        List<AnalysisEvalCases.EvalCase> cases = AnalysisEvalCases.load();
+        String casesResource = System.getProperty("systemone.cases", "/analysis-eval.json");
+        List<AnalysisEvalCases.EvalCase> cases = AnalysisEvalCases.load(casesResource);
 
         // Warm-up call so first-load model initialization does not skew latency measurements
         AnalysisEvalCases.EvalCase warmup = cases.getFirst();
@@ -180,10 +181,11 @@ class SystemOneBenchmarkTest {
         double overallEce = computeEce(concat(binaryPoints, modePoints), 10);
 
         String safeModel = modelName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String suffix = casesResource.contains("holdout") ? "-holdout" : "";
         Path outDir = Path.of("target", "systemone-benchmarks");
         Files.createDirectories(outDir);
-        Path reportPath = outDir.resolve(safeModel + ".md");
-        Path rawPath = outDir.resolve(safeModel + ".json");
+        Path reportPath = outDir.resolve(safeModel + suffix + ".md");
+        Path rawPath = outDir.resolve(safeModel + suffix + ".json");
 
         String report = """
                 # System One CPU benchmark: `%s`
