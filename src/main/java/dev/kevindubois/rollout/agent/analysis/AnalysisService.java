@@ -17,11 +17,19 @@ import java.util.Optional;
 
 /**
  * Single entry point for rollout analysis used by both the REST endpoint and A2A executor.
- * Runs the workflow, applies the uncertainty pause gate, publishes activity events,
- * and triggers remediation on rollback.
+ * Runs the workflow, grades the conclusion with the System One decision model,
+ * escalates disputed conclusions, routes through {@link FactoryDecisionPolicy},
+ * applies promotion guards, publishes activity events, and delegates remediation
+ * only when the routed action calls for it.
  */
 @ApplicationScoped
 public class AnalysisService {
+
+    /**
+     * Below this supported probability, the grader clearly disputes the analysis
+     * conclusion (triggers second-opinion escalation and lowers effective confidence).
+     */
+    static final double CLEARLY_UNSUPPORTED = GraderVerdict.CLEARLY_UNSUPPORTED;
 
     @Inject
     AnalysisOrchestratorAgent analysisOrchestratorAgent;
@@ -39,32 +47,44 @@ public class AnalysisService {
     AnalysisEscalation analysisEscalation;
 
     @Inject
+    FactoryDecisionPolicy decisionPolicy;
+
+    @Inject
     RemediationAgent remediationAgent;
 
     /**
-     * Execute the full analysis pipeline: workflow + grader second opinion +
-     * uncertainty gate + events + remediation trigger.
+     * Execute the full analysis pipeline using the default {@link RoutingContext}.
+     */
+    public AnalysisOutcome analyze(String prompt, String namespace, String stableSelector, String canarySelector,
+                                   String rolloutName, String repoUrl, String baseBranch, PauseGate pauseGate)
+            throws Exception {
+        return analyze(prompt, namespace, stableSelector, canarySelector, rolloutName, repoUrl, baseBranch,
+                pauseGate, new RoutingContext(0, decisionPolicy.defaultRepairBudget(), false));
+    }
+
+    /**
+     * Execute the full analysis pipeline: workflow + System One grader +
+     * escalation + deterministic factory routing + promotion guard + events +
+     * remediation trigger.
      *
      * <p>The response confidence stays the self-reported value from the
-     * analysis model; the grader-combined effective confidence only drives
-     * the pause gate and the activity events.
-     *
-     * @param prompt         assembled prompt including context, forwarded to the analysis model as operator notes
-     * @param namespace      Kubernetes namespace to analyze
-     * @param stableSelector label selector for stable pods (e.g. "role=stable")
-     * @param canarySelector label selector for canary pods (e.g. "role=canary")
-     * @param rolloutName    rollout to pause when the gate fires (nullable — first rollout in the namespace)
-     * @param repoUrl        repository URL for remediation (nullable)
-     * @param baseBranch     target branch for PRs (defaults to "main")
-     * @param pauseGate      opt-in promotion pause gate (nullable — treated as disabled)
-     * @return the analysis result and the rollout paused by the gate, if any
+     * analysis model; the grader-combined effective confidence drives the pause
+     * gate and activity events. {@link FactoryAction#GATHER_MORE_EVIDENCE} is
+     * separated from {@link FactoryAction#REPAIR} so thin early canary samples
+     * never trigger {@link RemediationAgent}, while a final measurement still
+     * lacking sufficient evidence blocks unverified 100% promotion.
      */
     @Retry(maxRetries = 3, delay = 1, delayUnit = ChronoUnit.SECONDS,
            retryOn = RetriableException.class, abortOn = NonRetriableException.class)
     @ExponentialBackoff(factor = 2, maxDelay = 60, maxDelayUnit = ChronoUnit.SECONDS)
     public AnalysisOutcome analyze(String prompt, String namespace, String stableSelector, String canarySelector,
-                                   String rolloutName, String repoUrl, String baseBranch, PauseGate pauseGate)
+                                   String rolloutName, String repoUrl, String baseBranch, PauseGate pauseGate,
+                                   RoutingContext routingContext)
             throws Exception {
+        RoutingContext ctx = routingContext != null
+                ? routingContext
+                : new RoutingContext(0, decisionPolicy.defaultRepairBudget(), false);
+
         // null scope arguments fail the sub-agents' argument resolution
         // (optional agents are not supported in this version), so pass "" instead
         ResultWithAgenticScope<AnalysisResult> workflow = analysisOrchestratorAgent.execute(
@@ -82,61 +102,121 @@ public class AnalysisService {
         // narrative order: analysis conclusion with its self-reported
         // confidence → quality check on it → escalation if disputed →
         // escalated conclusion with confidence → quality check on that →
-        // decision (effective confidence) → remediation. The audience sees
-        // the claim before the judgment on it, and sees the quality dispute
-        // that triggers the escalation before the escalation fires.
-        Optional<Double> grade = analysisGrader.grade(result, diagnosticReport, rolloutReport, metricsReport);
+        // deterministic routing + decision → remediation.
+        Optional<GraderVerdict> verdict = analysisGrader.grade(result, diagnosticReport, rolloutReport, metricsReport);
         activityEvents.analysisSummary(result, activityEvents.analysisModelLabel());
         activityEvents.analysisConfidence(result.confidence());
-        publishQualityCheck(grade, result.confidence());
+        publishQualityCheck(verdict, result.confidence());
 
-        if (analysisEscalation.enabled() && clearlyDisputed(grade)) {
+        if (analysisEscalation.enabled() && clearlyDisputed(verdict)) {
             AnalysisResult escalated = analysisEscalation.escalate(diagnosticData, prompt);
             if (escalated != null) {
+                double disputedProb = verdict.get().supportedProbability();
                 Log.infof("Grader disputed the analysis (probability %.2f); escalating for a second opinion",
-                        grade.get());
-                activityEvents.analysisEscalated(grade.get(), result, escalated);
+                        disputedProb);
+                activityEvents.analysisEscalated(disputedProb, result, escalated);
                 result = escalated;
-                grade = analysisGrader.grade(result, diagnosticReport, rolloutReport, metricsReport);
+                verdict = analysisGrader.grade(result, diagnosticReport, rolloutReport, metricsReport);
                 activityEvents.analysisSummary(result, activityEvents.secondOpinionModelLabel());
                 activityEvents.analysisConfidence(result.confidence());
-                publishQualityCheck(grade, result.confidence());
+                publishQualityCheck(verdict, result.confidence());
             }
         }
 
-        int effectiveConfidence = effectiveConfidence(result, grade);
+        FactoryDecision decision = decisionPolicy.decide(result, verdict, ctx);
+        Log.infof("Factory routing decision: action=%s (%s)", decision.action().wireName(), decision.reason());
 
-        String pausedRollout = pauseIfNeeded(pauseGate, result, grade, effectiveConfidence, namespace, rolloutName);
-        activityEvents.analysisDecided(result, effectiveConfidence, grade.orElse(null), pausedRollout != null);
+        Optional<Double> gradeProb = verdict.map(GraderVerdict::supportedProbability);
+        int effectiveConfidence = effectiveConfidence(result, gradeProb);
 
-        // remediation fires after the decision event, on the final result —
-        // the delegator answers asynchronously so this returns immediately
-        remediationAgent.remediate(result, repoUrl, baseBranch, prompt != null ? prompt : "");
+        PauseGate effectiveGate = pauseGate != null ? pauseGate : PauseGate.DISABLED;
+        String pausedRollout = null;
+        AnalysisResult finalResult = result;
+
+        if (decision.action() == FactoryAction.GATHER_MORE_EVIDENCE) {
+            if (ctx.finalMeasurement()) {
+                // Final measurement still lacks sufficient evidence: block unverified 100% promotion.
+                Log.infof("Final measurement lacks sufficient evidence; blocking unverified 100%% promotion");
+                pausedRollout = k8sTools.pauseRollout(namespace, rolloutName);
+                if (pausedRollout != null) {
+                    activityEvents.pauseGateTriggered(result.confidence(), gradeProb.orElse(-1.0),
+                            effectiveConfidence, effectiveGate.threshold());
+                } else {
+                    finalResult = withPromote(result, false,
+                            "Blocked unverified final promotion: " + decision.reason());
+                }
+            } else if (!result.promote()) {
+                // Early measurement with thin evidence should keep collecting traffic instead of aborting.
+                finalResult = withPromote(result, true,
+                        "Gathering more evidence on early canary sample: " + decision.reason());
+            }
+        } else {
+            pausedRollout = pauseIfNeeded(effectiveGate, result, gradeProb, effectiveConfidence, namespace, rolloutName);
+            // When the pause gate did not hold a disputed promote, honor REPAIR/STOP by blocking promotion.
+            if (pausedRollout == null && result.promote()
+                    && (decision.action() == FactoryAction.REPAIR || decision.action() == FactoryAction.STOP)) {
+                finalResult = withPromote(result, false,
+                        "Blocked promotion per factory policy (" + decision.action().wireName() + "): "
+                                + decision.reason());
+            }
+        }
+
+        activityEvents.analysisDecided(finalResult, effectiveConfidence, gradeProb.orElse(null),
+                pausedRollout != null, decision);
+
+        // Remediation fires after the decision event, strictly gated by FactoryAction:
+        // - GATHER_MORE_EVIDENCE and PROMOTE never trigger remediation.
+        // - REPAIR triggers code-fix PR remediation.
+        // - STOP triggers operational issue creation only for operational failures
+        //   (budget exhaustion halts the loop without re-invoking the coding agent).
+        if (shouldDelegateRemediation(decision, finalResult, verdict, ctx)) {
+            remediationAgent.remediate(finalResult, repoUrl, baseBranch, prompt != null ? prompt : "");
+        } else {
+            Log.debugf("Skipping remediation for action=%s", decision.action().wireName());
+        }
 
         Log.info("Analysis pipeline completed successfully");
-        return new AnalysisOutcome(result, pausedRollout);
+        return new AnalysisOutcome(finalResult, pausedRollout, decision.action());
     }
 
-    /**
-     * Combines the self-reported confidence with the grader second opinion.
-     * The grader is a veto with a margin, not a second confidence scale: a
-     * decision-model probability is a judgment with a wide neutral band, so
-     * only a clearly negative grade (below {@link #CLEARLY_UNSUPPORTED})
-     * lowers the effective confidence. In the neutral band the self-reported
-     * confidence stands. When the grader is unavailable (no key, call
-     * failure, timeout) the self-reported confidence stands as well.
-     */
-    static final double CLEARLY_UNSUPPORTED = 0.30;
-
-    private static boolean clearlyDisputed(Optional<Double> probability) {
-        return probability.isPresent() && probability.get() < CLEARLY_UNSUPPORTED;
+    private static boolean shouldDelegateRemediation(FactoryDecision decision, AnalysisResult finalResult,
+                                                     Optional<GraderVerdict> verdict, RoutingContext ctx) {
+        if (finalResult.promote()) {
+            return false;
+        }
+        return switch (decision.action()) {
+            case REPAIR -> ctx.budgetRemaining();
+            case STOP -> isOperationalFailure(finalResult, verdict);
+            case PROMOTE, GATHER_MORE_EVIDENCE -> false;
+        };
     }
 
-    private void publishQualityCheck(Optional<Double> grade, int selfReported) {
-        if (grade.isEmpty()) {
+    private static boolean isOperationalFailure(AnalysisResult result, Optional<GraderVerdict> verdict) {
+        if (result.issueCategory() == IssueCategory.OPERATIONAL) {
+            return true;
+        }
+        return verdict.isPresent() && verdict.get().failureMode() == FailureMode.OPERATIONAL_FAILURE;
+    }
+
+    private static AnalysisResult withPromote(AnalysisResult original, boolean promote, String note) {
+        String updatedAnalysis = original.analysis() == null || original.analysis().isBlank()
+                ? note
+                : original.analysis() + "\n" + note;
+        return new AnalysisResult(promote, original.confidence(), updatedAnalysis,
+                original.rootCause(), original.remediation(), original.summary(),
+                original.issueCategory(), original.suspectClasses(), original.metricComparisons());
+    }
+
+    private static boolean clearlyDisputed(Optional<GraderVerdict> verdict) {
+        return verdict.isPresent() && verdict.get().supportedProbability() < CLEARLY_UNSUPPORTED;
+    }
+
+    private void publishQualityCheck(Optional<GraderVerdict> verdict, int selfReported) {
+        if (verdict.isEmpty()) {
             return;
         }
-        double p = grade.get();
+        GraderVerdict v = verdict.get();
+        double p = v.supportedProbability();
         activityEvents.qualityChecked(p,
                 p >= 0.50 ? "passed" : p >= CLEARLY_UNSUPPORTED ? "neutral" : "failed",
                 selfReported);
@@ -155,8 +235,6 @@ public class AnalysisService {
     /**
      * Pauses the rollout when the gate requests it. The measurement itself stays
      * successful: the pause, not an abort, is what holds the rollout for review.
-     * An already-paused rollout is not re-patched; a rollout a human unpaused is
-     * paused again while the analysis is still below the threshold.
      */
     private String pauseIfNeeded(PauseGate pauseGate, AnalysisResult result, Optional<Double> grade,
                                  int effectiveConfidence, String namespace, String rolloutName) {

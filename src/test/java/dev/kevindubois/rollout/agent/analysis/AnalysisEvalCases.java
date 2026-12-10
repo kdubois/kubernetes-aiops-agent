@@ -15,7 +15,15 @@ import java.util.List;
  */
 final class AnalysisEvalCases {
 
-    record Expected(Boolean promote, String issueCategory, Integer minConfidence, String rootCauseContains) {
+    record Expected(
+            Boolean promote,
+            String issueCategory,
+            Integer minConfidence,
+            String rootCauseContains,
+            String expectedAction,
+            String expectedFailureMode,
+            Boolean evidenceSufficient
+    ) {
     }
 
     record EvalCase(String name, String diagnosticReport, String rolloutReport, String metricsReport,

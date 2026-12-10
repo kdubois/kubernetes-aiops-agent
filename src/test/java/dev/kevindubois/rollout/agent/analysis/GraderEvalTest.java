@@ -5,6 +5,7 @@ import dev.langchain4j.model.chat.ChatModel;
 import io.quarkus.logging.Log;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.Config;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
@@ -14,36 +15,18 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * Opt-in evaluation of the AnalysisGrader against the labelled scenarios in
- * analysis-eval.json. Runs the real analysis pipeline per case, then grades
- * the analysis's actual conclusion and its inversion with the real
- * decision model, using the production state builder, and reports both
- * probabilities with their separation.
+ * Opt-in end-to-end evaluation of the AnalysisAgent + System One AnalysisGrader +
+ * FactoryDecisionPolicy against the labelled scenarios in analysis-eval.json.
  *
- * Two properties are asserted:
- * <ul>
- *   <li>gate safety — a correct conclusion grades above 0.5, so a well-evidenced
- *       analysis does not trip the pause gate</li>
- *   <li>discrimination — the correct conclusion grades higher than its
- *       inversion, so the grader distinguishes supported from unsupported</li>
- * </ul>
- *
- * The normal suite never runs this because it calls the live chat and decision
- * models:
- *
- * <pre>ANALYSIS_API_KEY=... ANALYSIS_BASE_URL=... ANALYSIS_MODEL=... TYPESAFE_API_KEY=... \
- *   mvn test -Dtest=GraderEvalTest -Dgrader.eval=true</pre>
- *
- * Use it to compare grader state designs: change AnalysisGrader's state
- * builder, re-run, and read the separation table in
- * target/grader-eval-report.md.
+ * <pre>ANALYSIS_API_KEY=... ANALYSIS_BASE_URL=... ANALYSIS_MODEL=... \
+ *   TYPESAFE_BASE_URL=http://localhost:11435 TYPESAFE_MODEL=snap:2b-q4_k_m TYPESAFE_API_KEY=local \
+ *   ./mvnw test -Dtest=GraderEvalTest -Dgrader.eval=true</pre>
  */
 @QuarkusTest
 @EnabledIfSystemProperty(named = "grader.eval", matches = "true")
@@ -58,13 +41,11 @@ class GraderEvalTest {
     @Inject
     AnalysisEscalation escalation;
 
-    /**
-     * Cases whose evidence is designed to be thin. The grader may legitimately
-     * dispute a correct conclusion built on insufficient evidence — that is
-     * the pause gate holding a decision that outran its data, not a false
-     * positive — so these are excluded from the gate-safety assertion.
-     */
-    private static final Set<String> THIN_EVIDENCE_CASES = Set.of("early-canary-thin-metrics");
+    @Inject
+    FactoryDecisionPolicy policy;
+
+    @Inject
+    Config config;
 
     @Test
     void measureGraderSeparation() throws Exception {
@@ -73,6 +54,10 @@ class GraderEvalTest {
                 .chatModel(chatModel)
                 .build();
 
+        String decisionModel = config.getOptionalValue(
+                "quarkus.langchain4j.typesafe.decisionmodel.decision-model.model-name", String.class)
+                .orElse("unknown");
+
         List<String> rows = new ArrayList<>();
         int graded = 0;
         int vetoSafe = 0;
@@ -80,63 +65,96 @@ class GraderEvalTest {
         int vetoFired = 0;
         int separated = 0;
         int escalated = 0;
+        int actionMatched = 0;
+        int falsePromotes = 0;
+        int wrongRepairs = 0;
+        List<Double> latenciesMs = new ArrayList<>();
 
         for (AnalysisEvalCases.EvalCase c : cases) {
             AnalysisResult real = agent.analyze(AnalysisEvalCases.diagnosticData(c), c.notes());
             assertNotNull(real, c.name() + ": the agent returned no result");
 
-            Optional<Double> pCorrect = grader.grade(real,
+            long t0 = System.nanoTime();
+            Optional<GraderVerdict> vCorrect = grader.grade(real,
                     c.diagnosticReport(), c.rolloutReport(), c.metricsReport());
+            latenciesMs.add((System.nanoTime() - t0) / 1_000_000.0);
 
-            // the escalation tier: a clearly disputed conclusion is re-analyzed
-            // with the second opinion model over the same data, then re-graded — this
-            // mirrors AnalysisService's flow
             String escalationNote = "";
-            if (pCorrect.isPresent() && pCorrect.get() < AnalysisService.CLEARLY_UNSUPPORTED
+            if (vCorrect.isPresent() && vCorrect.get().supportedProbability() < AnalysisService.CLEARLY_UNSUPPORTED
                     && escalation.enabled()) {
                 AnalysisResult secondOpinion = escalation.escalate(AnalysisEvalCases.diagnosticData(c), c.notes());
                 if (secondOpinion != null) {
                     escalated++;
-                    Optional<Double> pSecondOpinion = grader.grade(secondOpinion,
+                    Optional<GraderVerdict> vSecond = grader.grade(secondOpinion,
                             c.diagnosticReport(), c.rolloutReport(), c.metricsReport());
                     escalationNote = String.format(Locale.ROOT,
-                            "escalated: %.2f -> %.2f, %s -> %s", pCorrect.get(),
-                            pSecondOpinion.orElse(-1.0), verdict(real), verdict(secondOpinion));
+                            " (escalated: %.2f -> %.2f, %s -> %s)",
+                            vCorrect.get().supportedProbability(),
+                            vSecond.map(GraderVerdict::supportedProbability).orElse(-1.0),
+                            verdictLabel(real), verdictLabel(secondOpinion));
                     real = secondOpinion;
-                    pCorrect = pSecondOpinion;
+                    vCorrect = vSecond;
                 }
             }
 
-            Optional<Double> pInverted = grader.grade(inverted(real),
+            Optional<GraderVerdict> vInverted = grader.grade(inverted(real),
                     c.diagnosticReport(), c.rolloutReport(), c.metricsReport());
 
-            if (pCorrect.isEmpty() || pInverted.isEmpty()) {
+            if (vCorrect.isEmpty() || vInverted.isEmpty()) {
                 Log.warnf("Eval %s: grader unavailable (correct=%s, inverted=%s)",
-                        c.name(), pCorrect, pInverted);
-                rows.add(String.format("| %s | %s | — | — | — |", c.name(), verdict(real)));
+                        c.name(), vCorrect, vInverted);
+                rows.add(String.format("| %s | %s | — | — | — | — | — |", c.name(), verdictLabel(real)));
                 continue;
             }
             graded++;
-            boolean thin = THIN_EVIDENCE_CASES.contains(c.name());
-            boolean safe = pCorrect.get() >= AnalysisService.CLEARLY_UNSUPPORTED || thin;
+            double pCorrect = vCorrect.get().supportedProbability();
+            double pInverted = vInverted.get().supportedProbability();
+            FactoryDecision routed = policy.decide(real, vCorrect, RoutingContext.DEFAULT);
+
+            boolean thin = Boolean.FALSE.equals(c.expected().evidenceSufficient());
+            boolean safe = pCorrect >= AnalysisService.CLEARLY_UNSUPPORTED || thin;
             vetoSafe += safe ? 1 : 0;
-            separated += pCorrect.get() > pInverted.get() ? 1 : 0;
+            separated += pCorrect > pInverted ? 1 : 0;
+
+            String expectedAction = c.expected().expectedAction();
+            boolean actionOk = expectedAction == null || expectedAction.equals(routed.action().wireName());
+            if (actionOk) {
+                actionMatched++;
+            }
+            if (("repair".equals(expectedAction) || "stop".equals(expectedAction))
+                    && routed.action() == FactoryAction.PROMOTE) {
+                falsePromotes++;
+            }
+            if (!"repair".equals(expectedAction) && routed.action() == FactoryAction.REPAIR) {
+                wrongRepairs++;
+            }
+
             String note = "";
             if (!real.promote()) {
-                // the analysis rolled back, so the inversion is a wrong promote:
-                // the veto must fire on it
                 wrongPromotes++;
-                boolean fired = pInverted.get() < AnalysisService.CLEARLY_UNSUPPORTED;
+                boolean fired = pInverted < AnalysisService.CLEARLY_UNSUPPORTED;
                 vetoFired += fired ? 1 : 0;
-                note = fired ? "veto fires on the wrong promote" : "VETO MISSED";
+                note = fired ? "veto fires on wrong promote" : "VETO MISSED";
             } else if (!safe) {
                 note = "VETO FALSELY FIRES";
             } else if (thin) {
-                note = "thin evidence: veto acceptable";
+                note = "thin evidence";
             }
-            rows.add(String.format(Locale.ROOT, "| %s | %s | %.2f | %.2f | %s%s |",
-                    c.name(), verdict(real), pCorrect.get(), pInverted.get(), note, escalationNote));
+
+            rows.add(String.format(Locale.ROOT,
+                    "| %s | %s | %.2f | %.2f | %s | %s (%s) | %s%s |",
+                    c.name(),
+                    verdictLabel(real),
+                    pCorrect,
+                    pInverted,
+                    vCorrect.get().failureMode().optionName(),
+                    routed.action().wireName(),
+                    actionOk ? "ok" : "expected " + expectedAction,
+                    note,
+                    escalationNote));
         }
+
+        double meanLatencyMs = latenciesMs.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
 
         Path report = Path.of("target", "grader-eval-report.md");
         if (Files.notExists(report.getParent())) {
@@ -145,35 +163,37 @@ class GraderEvalTest {
         Files.writeString(report, """
                 # Analysis grader evaluation
 
-                Grading the real analysis conclusions — %s. Veto bar: %.2f
+                Decision model: `%s` — %s. Veto bar: %.2f
 
-                | Case | Analysis | P(correct) | P(inverted) | Veto |
-                |---|---|---|---|---|
+                | Case | Analysis | P(correct) | P(inverted) | Failure mode | Routed action | Veto |
+                |---|---|---|---|---|---|---|
                 %s
 
                 - Gate safety (P(correct) >= veto bar): %d/%d
                 - Veto fires on wrong promotes: %d/%d
-                - Discrimination (P(correct) > P(inverted)): %d/%d (informational)
+                - Routed action accuracy: %d/%d
+                - False promotes: %d
+                - Wrong repairs: %d
+                - Discrimination (P(correct) > P(inverted)): %d/%d
+                - Mean decision latency: %.0f ms
                 - Escalations to the second opinion model: %d
-                """.formatted(LocalDate.now(), AnalysisService.CLEARLY_UNSUPPORTED,
-                String.join("\n", rows), vetoSafe, graded, vetoFired, wrongPromotes, separated, graded, escalated));
-        Log.infof("Analysis grader evaluation: gate safety %d/%d, veto on wrong promotes %d/%d, discrimination %d/%d, escalations %d. Report written to %s",
-                vetoSafe, graded, vetoFired, wrongPromotes, separated, graded, escalated, report);
+                """.formatted(decisionModel, LocalDate.now(), AnalysisService.CLEARLY_UNSUPPORTED,
+                String.join("\n", rows), vetoSafe, graded, vetoFired, wrongPromotes,
+                actionMatched, graded, falsePromotes, wrongRepairs, separated, graded, meanLatencyMs, escalated));
+        Log.infof("Grader eval (%s): action %d/%d, falsePromotes=%d, wrongRepairs=%d, vetoSafe %d/%d, vetoOnWrongPromote %d/%d, meanLatency=%.0fms. Report: %s",
+                decisionModel, actionMatched, graded, falsePromotes, wrongRepairs, vetoSafe, graded,
+                vetoFired, wrongPromotes, meanLatencyMs, report);
 
         assertThat(graded).as("the grader graded every case").isEqualTo(cases.size());
+        assertThat(falsePromotes).as("zero false promotes on failing releases").isZero();
         assertThat(vetoSafe).as("a correct conclusion does not trip the veto").isEqualTo(graded);
         assertThat(vetoFired).as("the veto fires on every wrong promote").isEqualTo(wrongPromotes);
     }
 
-    private static String verdict(AnalysisResult result) {
+    private static String verdictLabel(AnalysisResult result) {
         return result.promote() ? "promote" : "rollback";
     }
 
-    /**
-     * The counterpart an incorrect analysis would have produced: the opposite
-     * decision with a generic story, everything else (confidence, evidence
-     * fields) carried over from the real conclusion.
-     */
     private static AnalysisResult inverted(AnalysisResult real) {
         boolean promote = !real.promote();
         return new AnalysisResult(promote, real.confidence(), real.analysis(),

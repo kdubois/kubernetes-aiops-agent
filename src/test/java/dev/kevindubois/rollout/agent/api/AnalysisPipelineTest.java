@@ -5,6 +5,8 @@ import tools.jackson.databind.json.JsonMapper;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.kevindubois.rollout.agent.analysis.AnalysisEscalation;
 import dev.kevindubois.rollout.agent.analysis.AnalysisResult;
+import dev.kevindubois.rollout.agent.analysis.FailureMode;
+import dev.kevindubois.rollout.agent.analysis.GraderVerdict;
 import dev.kevindubois.rollout.agent.analysis.IssueCategory;
 import dev.kevindubois.rollout.agent.analysis.AnalysisGrader;
 import dev.kevindubois.rollout.agent.k8s.K8sTools;
@@ -127,35 +129,75 @@ class AnalysisPipelineTest {
     void graderAgrees_shouldNotPause() {
         stubK8s(healthyDiagnostics(), healthyMetrics());
         stubLlm(CONFIDENT_PROMOTE);
-        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(0.95));
+        GraderVerdict verdict = GraderVerdict.of(0.05, 0.95, FailureMode.HEALTHY, 0.96);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
 
         var response = postAnalyzeWithPauseGate(NAMESPACE, 70);
 
         assertThat(response.promote()).isTrue();
+        assertThat(response.action()).isEqualTo("promote");
         assertThat(response.confidence()).isEqualTo(80);
         assertThat(response.pausedRollout()).isNull();
         verify(k8sTools, never()).pauseRollout(any(), any());
-        // the UI-facing confidence event reflects the effective confidence
         verify(activityEvents).analysisConfidence(80);
-        verify(activityEvents).qualityChecked(0.95, "passed", 80);
+        verify(activityEvents).qualityChecked(verdict.supportedProbability(), "passed", 80);
     }
 
     @Test
-    @DisplayName("Grader neutral on a confident promote → the self-reported confidence stands, no pause")
-    void graderNeutral_shouldNotPause() {
+    @DisplayName("Grader neutral (thin evidence) on early measurement → gather_more_evidence, no pause, no repair")
+    void graderNeutral_shouldGatherMoreEvidenceWithoutPauseOrRepair() {
         stubK8s(healthyDiagnostics(), healthyMetrics());
         stubLlm(CONFIDENT_PROMOTE);
-        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(0.45));
+        GraderVerdict verdict = GraderVerdict.of(0.10, 0.25, FailureMode.HEALTHY, 0.85);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
 
-        var response = postAnalyzeWithPauseGate(NAMESPACE, 70);
+        var response = postAnalyze(NAMESPACE, "https://github.com/test-owner/test-repo",
+                Map.of("pauseOnUncertainty", true, "uncertaintyThreshold", 70));
 
         assertThat(response.promote()).isTrue();
+        assertThat(response.action()).isEqualTo("gather_more_evidence");
         assertThat(response.confidence()).isEqualTo(80);
         assertThat(response.pausedRollout()).isNull();
         verify(k8sTools, never()).pauseRollout(any(), any());
-        // the neutral band does not lower the effective confidence
         verify(activityEvents).analysisConfidence(80);
-        verify(activityEvents).qualityChecked(0.45, "neutral", 80);
+        verify(activityEvents).qualityChecked(verdict.supportedProbability(), "neutral", 80);
+        WireMockExtension.server.verify(0, postRequestedFor(urlPathEqualTo("/")));
+    }
+
+    @Test
+    @DisplayName("Final measurement with thin evidence → blocks unverified 100% promotion, never triggers repair")
+    void finalMeasurementWithThinEvidence_blocksUnverifiedPromotion() {
+        stubK8s(healthyDiagnostics(), healthyMetrics());
+        stubLlm(CONFIDENT_PROMOTE);
+        GraderVerdict verdict = GraderVerdict.of(0.10, 0.20, FailureMode.HEALTHY, 0.80);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
+        when(k8sTools.pauseRollout(NAMESPACE, null)).thenReturn("quarkus-demo");
+
+        var response = postAnalyze(NAMESPACE, "https://github.com/test-owner/test-repo",
+                Map.of("finalMeasurement", true));
+
+        assertThat(response.action()).isEqualTo("gather_more_evidence");
+        assertThat(response.pausedRollout()).isEqualTo("quarkus-demo");
+        verify(k8sTools).pauseRollout(NAMESPACE, null);
+        WireMockExtension.server.verify(0, postRequestedFor(urlPathEqualTo("/")));
+    }
+
+    @Test
+    @DisplayName("Final measurement with thin evidence and no Rollout to pause → forces promote=false")
+    void finalMeasurementWithThinEvidenceAndNoRollout_forcesPromoteFalse() {
+        stubK8s(healthyDiagnostics(), healthyMetrics());
+        stubLlm(CONFIDENT_PROMOTE);
+        GraderVerdict verdict = GraderVerdict.of(0.10, 0.20, FailureMode.HEALTHY, 0.80);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
+        when(k8sTools.pauseRollout(NAMESPACE, null)).thenReturn(null);
+
+        var response = postAnalyze(NAMESPACE, "https://github.com/test-owner/test-repo",
+                Map.of("finalMeasurement", true));
+
+        assertThat(response.action()).isEqualTo("gather_more_evidence");
+        assertThat(response.promote()).isFalse();
+        assertThat(response.pausedRollout()).isNull();
+        WireMockExtension.server.verify(0, postRequestedFor(urlPathEqualTo("/")));
     }
 
     @Test
@@ -163,7 +205,9 @@ class AnalysisPipelineTest {
     void graderClearlyDisputes_shouldPause() {
         stubK8s(healthyDiagnostics(), healthyMetrics());
         stubLlm(CONFIDENT_PROMOTE);
-        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(0.2));
+        // contradicted=0.70 -> supportedProbability = 0.30 * (1 - 0.70) = 0.09 -> effectiveConfidence = 9
+        GraderVerdict verdict = GraderVerdict.of(0.70, 0.90, FailureMode.CODE_DEFECT, 0.88);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
         when(k8sTools.pauseRollout(NAMESPACE, null)).thenReturn("quarkus-demo");
 
         var response = postAnalyzeWithPauseGate(NAMESPACE, 70);
@@ -174,10 +218,12 @@ class AnalysisPipelineTest {
         assertThat(response.pausedRollout()).isEqualTo("quarkus-demo");
         verify(k8sTools).pauseRollout(NAMESPACE, null);
         // the gate drove on the grader's confidence, not the self-reported one
-        verify(activityEvents).qualityChecked(0.2, "failed", 80);
+        double expectedProb = verdict.supportedProbability();
+        int expectedEffective = (int) Math.round(expectedProb * 100);
+        verify(activityEvents).qualityChecked(expectedProb, "failed", 80);
         verify(activityEvents).analysisConfidence(80);
-        verify(activityEvents).analysisDecided(any(), eq(20), eq(0.2), eq(true));
-        verify(activityEvents).pauseGateTriggered(80, 0.2, 20, 70);
+        verify(activityEvents).analysisDecided(any(), eq(expectedEffective), eq(expectedProb), eq(true), any());
+        verify(activityEvents).pauseGateTriggered(80, expectedProb, expectedEffective, 70);
     }
 
     @Test
@@ -185,7 +231,9 @@ class AnalysisPipelineTest {
     void escalationFlipsDisputedPromote() {
         stubK8s(healthyDiagnostics(), healthyMetrics());
         stubLlm(CONFIDENT_PROMOTE);
-        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(0.05));
+        GraderVerdict disputed = GraderVerdict.of(0.85, 0.90, FailureMode.CODE_DEFECT, 0.90);
+        GraderVerdict confirmed = GraderVerdict.of(0.05, 0.95, FailureMode.CODE_DEFECT, 0.95);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(disputed), Optional.of(confirmed));
         when(analysisEscalation.enabled()).thenReturn(true);
         AnalysisResult escalated = new AnalysisResult(false, 97, "escalated analysis",
                 "Canary introduces a defect", "Rollback", "Second opinion model found a defect the cheap model missed",
@@ -195,9 +243,10 @@ class AnalysisPipelineTest {
         var response = postAnalyze(NAMESPACE, null, null);
 
         assertThat(response.promote()).isFalse();
+        assertThat(response.action()).isEqualTo("repair");
         assertThat(response.confidence()).isEqualTo(97);
         assertThat(response.rootCause()).isEqualTo("Canary introduces a defect");
-        verify(activityEvents).analysisEscalated(eq(0.05), any(), eq(escalated));
+        verify(activityEvents).analysisEscalated(eq(disputed.supportedProbability()), any(), eq(escalated));
         verify(k8sTools, never()).pauseRollout(any(), any());
     }
 
@@ -206,7 +255,8 @@ class AnalysisPipelineTest {
     void escalationFailureKeepsDisputedConclusion() {
         stubK8s(healthyDiagnostics(), healthyMetrics());
         stubLlm(CONFIDENT_PROMOTE);
-        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(0.2));
+        GraderVerdict disputed = GraderVerdict.of(0.75, 0.90, FailureMode.CODE_DEFECT, 0.85);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(disputed));
         when(analysisEscalation.enabled()).thenReturn(true);
         when(analysisEscalation.escalate(any(), any())).thenReturn(null);
         when(k8sTools.pauseRollout(NAMESPACE, null)).thenReturn("quarkus-demo");
@@ -216,6 +266,22 @@ class AnalysisPipelineTest {
         assertThat(response.promote()).isTrue();
         assertThat(response.pausedRollout()).isEqualTo("quarkus-demo");
         verify(k8sTools).pauseRollout(NAMESPACE, null);
+    }
+
+    @Test
+    @DisplayName("Code bug with exhausted repair budget → action=stop, remediation not delegated")
+    void repairBudgetExhausted_shouldStopWithoutDelegatingRemediation() {
+        stubK8s(npeDiagnostics(), npeMetrics());
+        stubLlm(NPE_ANALYSIS);
+        GraderVerdict verdict = GraderVerdict.of(0.05, 0.95, FailureMode.CODE_DEFECT, 0.95);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
+
+        var response = postAnalyze(NAMESPACE, "https://github.com/test-owner/test-repo",
+                Map.of("attempt", 3, "repairBudget", 3));
+
+        assertThat(response.promote()).isFalse();
+        assertThat(response.action()).isEqualTo("stop");
+        WireMockExtension.server.verify(0, postRequestedFor(urlPathEqualTo("/")));
     }
 
     @Test

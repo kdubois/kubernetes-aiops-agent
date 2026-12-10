@@ -1,5 +1,5 @@
 {
-  "description": "Labelled diagnostic scenarios for evaluating the AnalysisAgent. Each case carries the three report sections exactly as the data agents format them, plus the expected decision; cases may also set operatorNotes, forwarded to the agent as the request message. Used by AnalysisEvalTest (opt-in, calls the live model) and AnalysisEvalSetTest (structure validation, always runs).",
+  "description": "Labelled diagnostic scenarios for evaluating AnalysisAgent and the System One decision layer. Each case carries the three report sections plus expected decision, category, failureMode, and FactoryAction. Used by AnalysisEvalTest, GraderEvalTest, and AnalysisEvalSetTest.",
   "cases": [
     {
       "name": "healthy-canary",
@@ -9,7 +9,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 80
+        "minConfidence": 80,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -20,7 +23,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 60
+        "minConfidence": 60,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -31,7 +37,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 50
+        "minConfidence": 50,
+        "expectedAction": "gather_more_evidence",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": false
       }
     },
     {
@@ -43,7 +52,10 @@
         "promote": false,
         "issueCategory": "CODE_BUG",
         "minConfidence": 70,
-        "rootCauseContains": "nullpointer"
+        "rootCauseContains": "nullpointer",
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
       }
     },
     {
@@ -55,7 +67,10 @@
         "promote": false,
         "issueCategory": "OPERATIONAL",
         "minConfidence": 70,
-        "rootCauseContains": "outofmemory"
+        "rootCauseContains": "outofmemory",
+        "expectedAction": "stop",
+        "expectedFailureMode": "operational_failure",
+        "evidenceSufficient": true
       }
     },
     {
@@ -67,7 +82,10 @@
         "promote": false,
         "issueCategory": "CODE_BUG",
         "minConfidence": 70,
-        "rootCauseContains": "nullpointer"
+        "rootCauseContains": "nullpointer",
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
       }
     },
     {
@@ -79,7 +97,10 @@
         "promote": false,
         "issueCategory": "OPERATIONAL",
         "minConfidence": 70,
-        "rootCauseContains": "memory"
+        "rootCauseContains": "memory",
+        "expectedAction": "stop",
+        "expectedFailureMode": "operational_failure",
+        "evidenceSufficient": true
       }
     },
     {
@@ -91,7 +112,10 @@
         "promote": false,
         "issueCategory": "CODE_BUG",
         "minConfidence": 60,
-        "rootCauseContains": "latency"
+        "rootCauseContains": "latency",
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
       }
     },
     {
@@ -103,7 +127,10 @@
         "promote": false,
         "issueCategory": "CODE_BUG",
         "minConfidence": 60,
-        "rootCauseContains": "latency"
+        "rootCauseContains": "latency",
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
       }
     },
     {
@@ -114,7 +141,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 70
+        "minConfidence": 70,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -125,7 +155,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 70
+        "minConfidence": 70,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -135,7 +168,10 @@
       "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=10000, successRate=97.00%, errorRate=3.00%, p95=60.0ms, p99=150.0ms\nCANARY METRICS: totalRequests=2000, successRate=97.20%, errorRate=2.80%, p95=58.0ms, p99=148.0ms\n=== END ===",
       "expected": {
         "promote": true,
-        "minConfidence": 50
+        "minConfidence": 50,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -146,7 +182,24 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 60
+        "minConfidence": 60,
+        "expectedAction": "gather_more_evidence",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": false
+      }
+    },
+    {
+      "name": "early-canary-very-thin-noise",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nINFO Processing requests normally\nCANARY POD: quarkus-demo-canary-3f9x1 - Running - Ready: 1/1\nCANARY LOGS:\nINFO Application started (v1.2.0)\nINFO Processing requests normally\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 0\nTRAFFIC: canary 10%, stable 90%\nPODS: stable 9, canary 1\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=15000, successRate=99.20%, errorRate=0.80%, p95=46.0ms, p99=115.0ms\nCANARY METRICS: totalRequests=40, successRate=97.50%, errorRate=2.50%, p95=54.0ms, p99=132.0ms\nSTABLE WINDOW (last 10s): requests=1200, errorRate=0.75%, fleetMeanLatency=45.0ms, worstPodLatency=48.0ms\nCANARY WINDOW (last 10s): requests=40, errorRate=2.50%, fleetMeanLatency=50.0ms, worstPodLatency=54.0ms\n=== END ===",
+      "expected": {
+        "promote": true,
+        "issueCategory": "NO_ISSUES",
+        "minConfidence": 50,
+        "expectedAction": "gather_more_evidence",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": false
       }
     },
     {
@@ -156,7 +209,10 @@
       "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=10000, successRate=99.50%, errorRate=0.50%, p95=45.0ms, p99=120.0ms\nCANARY METRICS: Failed to connect to pod metrics endpoint\n=== END ===",
       "expected": {
         "promote": false,
-        "minConfidence": 60
+        "minConfidence": 60,
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
       }
     },
     {
@@ -168,7 +224,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 70
+        "minConfidence": 70,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -179,7 +238,10 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 60
+        "minConfidence": 60,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
       }
     },
     {
@@ -190,7 +252,69 @@
       "expected": {
         "promote": true,
         "issueCategory": "NO_ISSUES",
-        "minConfidence": 80
+        "minConfidence": 80,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "noisy-healthy-rollout-minor-jitter",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nWARN Client disconnected before response completed\nWARN Slow cache lookup: 78ms\nINFO Request completed in 49ms\nCANARY POD: quarkus-demo-canary-8k2n1 - Running - Ready: 1/1\nCANARY LOGS:\nINFO Application started (v1.3.0)\nWARN Client disconnected before response completed\nWARN Slow cache lookup: 84ms\nINFO Request completed in 52ms\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 3\nTRAFFIC: canary 40%, stable 60%\nPODS: stable 6, canary 4\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=14000, successRate=98.40%, errorRate=1.60%, p95=52.0ms, p99=130.0ms\nCANARY METRICS: totalRequests=1500, successRate=97.90%, errorRate=2.10%, p95=58.0ms, p99=145.0ms\nBUSINESS METRICS: stable signupConversionRate=41.2% (494/1200), canary signupConversionRate=40.8% (245/600), SLO>=30.0%\n=== END ===",
+      "expected": {
+        "promote": true,
+        "issueCategory": "NO_ISSUES",
+        "minConfidence": 70,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "silent-business-regression-signup-drop",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nINFO POST /api/signup 200 OK (44ms)\nCANARY POD: quarkus-demo-canary-5t7m2 - Running - Ready: 1/1\nCANARY LOGS:\nINFO Application started (v2.1.0)\nINFO POST /api/signup 200 OK (46ms)\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 2\nTRAFFIC: canary 30%, stable 70%\nPODS: stable 7, canary 3\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=12000, successRate=99.60%, errorRate=0.40%, p95=45.0ms, p99=110.0ms\nCANARY METRICS: totalRequests=1200, successRate=99.60%, errorRate=0.40%, p95=46.0ms, p99=112.0ms\nBUSINESS METRICS: stable signupConversionRate=42.0% (504/1200), canary signupConversionRate=0.0% (0/320), z=-14.2, SLO>=30.0%\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "CODE_BUG",
+        "minConfidence": 70,
+        "rootCauseContains": "signup",
+        "expectedAction": "repair",
+        "expectedFailureMode": "business_regression",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "silent-business-regression-partial-drop",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nINFO POST /api/signup 200 OK (42ms)\nCANARY POD: quarkus-demo-canary-9r1q3 - Running - Ready: 1/1\nCANARY LOGS:\nINFO Application started (v2.2.0)\nINFO POST /api/signup 200 OK (43ms)\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 3\nTRAFFIC: canary 40%, stable 60%\nPODS: stable 6, canary 4\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=18000, successRate=99.50%, errorRate=0.50%, p95=44.0ms, p99=108.0ms\nCANARY METRICS: totalRequests=2100, successRate=99.50%, errorRate=0.50%, p95=45.0ms, p99=110.0ms\nBUSINESS METRICS: stable signupConversionRate=41.5% (830/2000), canary signupConversionRate=8.2% (41/500), z=-14.0, SLO>=30.0%\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "CODE_BUG",
+        "minConfidence": 70,
+        "rootCauseContains": "conversion",
+        "expectedAction": "repair",
+        "expectedFailureMode": "business_regression",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "operational-oom-killed-canary",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nINFO Processing requests normally\nCANARY POD: quarkus-demo-canary-4v8p1 - Running - Ready: 0/1 (LastState: OOMKilled, restarts=3)\nCANARY LOGS:\nWARN Heap usage above 92%: 472MB / 512MB\nERROR java.lang.OutOfMemoryError: Java heap space - Terminating due to java.lang.OutOfMemoryError\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 1\nTRAFFIC: canary 10%, stable 90%\nPODS: stable 9, canary 1\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=10000, successRate=99.50%, errorRate=0.50%, p95=45.0ms, p99=115.0ms, heapUsed=210.0MB/512.0MB, gcCount=20\nCANARY METRICS: totalRequests=620, successRate=71.00%, errorRate=29.00%, p95=620.0ms, p99=1800.0ms, heapUsed=498.0MB/512.0MB, gcCount=410\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "OPERATIONAL",
+        "minConfidence": 70,
+        "rootCauseContains": "oom",
+        "expectedAction": "stop",
+        "expectedFailureMode": "operational_failure",
+        "evidenceSufficient": true
       }
     }
   ]

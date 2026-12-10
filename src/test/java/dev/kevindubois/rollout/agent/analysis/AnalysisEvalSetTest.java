@@ -2,7 +2,10 @@ package dev.kevindubois.rollout.agent.analysis;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -12,6 +15,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Validates the structure of the labelled evaluation set. Always runs; calls no model.
  */
 class AnalysisEvalSetTest {
+
+    private static final Set<String> VALID_ACTIONS = Arrays.stream(FactoryAction.values())
+            .map(FactoryAction::wireName)
+            .collect(Collectors.toSet());
 
     @Test
     void evalCasesAreWellFormed() {
@@ -35,12 +42,19 @@ class AnalysisEvalSetTest {
             assertNotNull(expected.promote(), name + ": promote expectation is required");
 
             if (expected.issueCategory() != null) {
-                // Must parse as a valid IssueCategory
                 IssueCategory.valueOf(expected.issueCategory());
             }
             if (expected.minConfidence() != null) {
                 assertTrue(expected.minConfidence() >= 0 && expected.minConfidence() <= 100,
                         name + ": minConfidence must be 0-100");
+            }
+            if (expected.expectedAction() != null) {
+                assertTrue(VALID_ACTIONS.contains(expected.expectedAction()),
+                        name + ": invalid expectedAction " + expected.expectedAction());
+            }
+            if (expected.expectedFailureMode() != null) {
+                assertTrue(FailureMode.fromChoice(expected.expectedFailureMode()).isPresent(),
+                        name + ": invalid expectedFailureMode " + expected.expectedFailureMode());
             }
         }
     }
@@ -51,11 +65,14 @@ class AnalysisEvalSetTest {
                 .map(AnalysisEvalCases.EvalCase::name)
                 .toList();
 
-        // The four demo scenario outcomes plus the early-canary edge case
+        // Core rollout scenarios plus Phase 1 System One routing cases
         assertTrue(names.contains("healthy-canary"));
         assertTrue(names.contains("npe-in-canary"));
         assertTrue(names.contains("memory-leak-in-canary"));
         assertTrue(names.contains("latency-drift-in-canary"));
+        assertTrue(names.contains("silent-business-regression-signup-drop"));
+        assertTrue(names.contains("operational-oom-killed-canary"));
+        assertTrue(names.contains("noisy-healthy-rollout-minor-jitter"));
         assertTrue(names.stream().anyMatch(n -> n.startsWith("early-canary")));
     }
 }
