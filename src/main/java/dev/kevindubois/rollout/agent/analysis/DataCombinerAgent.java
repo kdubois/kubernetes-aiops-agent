@@ -9,9 +9,15 @@ import io.quarkus.logging.Log;
  */
 public class DataCombinerAgent {
 
-    @Agent(description = "Combines diagnostic, rollout status, and metrics reports", outputKey = "diagnosticData")
-    public static String combineReports(String diagnosticReport, String rolloutReport, String metricsReport) {
-        String combined = diagnosticReport + "\n\n" + rolloutReport + "\n\n" + metricsReport;
+    @Agent(description = "Combines diagnostic, rollout status, metrics, and Prometheus business metric reports", outputKey = "diagnosticData")
+    public static String combineReports(String diagnosticReport, String rolloutReport, String metricsReport,
+                                        String prometheusReport) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(diagnosticReport).append("\n\n").append(rolloutReport).append("\n\n").append(metricsReport);
+        if (prometheusReport != null && !prometheusReport.isBlank()) {
+            sb.append("\n\n").append(prometheusReport);
+        }
+        String combined = sb.toString();
 
         Log.info("DataCombinerAgent: combined report (" + combined.length() + " chars)");
         return combined;

@@ -26,11 +26,12 @@ src/main/java/dev/kevindubois/rollout/agent/
   analysis/
     AnalysisOrchestratorAgent.java  # Top-level orchestrator (@SequenceAgent)
     AnalysisService.java            # Shared analysis entry point (REST + A2A)
-    AnalysisDataAgent.java          # DiagnosticsDataAgent ∥ RolloutStatusDataAgent ∥ MetricsDataAgent (@ParallelAgent)
+    AnalysisDataAgent.java          # Diagnostics ∥ RolloutStatus ∥ Metrics ∥ Prometheus (@ParallelAgent)
     DiagnosticsDataAgent.java       # Non-AI: pod logs, resource state
     RolloutStatusDataAgent.java     # Non-AI: rollout phase, step, traffic weights
     MetricsDataAgent.java           # Non-AI: /q/metrics scraping
-    DataCombinerAgent.java          # Non-AI: merges diagnostics, rollout status, and metrics into single report
+    PrometheusDataAgent.java        # Non-AI: deterministic PromQL business conversion metrics (Thanos Querier)
+    DataCombinerAgent.java          # Non-AI: merges diagnostics, rollout status, metrics, and Prometheus reports
     AnalysisAgent.java              # AI: decide promote/rollback, write analysis + rootCause
     AnalysisGrader.java             # System One grader: parallel atomic questions over compact JSON state
     FactoryDecisionPolicy.java      # Deterministic Java routing (promote, gather_more_evidence, repair, stop)
@@ -49,6 +50,10 @@ src/main/java/dev/kevindubois/rollout/agent/
   k8s/
     K8sTools.java                   # getCanaryDiagnostics, getCanaryMetrics, getRolloutStatus (structured concurrency)
     RolloutStatusData.java          # Record: rollout phase, step, weights, pod counts
+  prometheus/
+    PrometheusClient.java           # HTTP/TLS client for OpenShift Thanos Querier (/api/v1/query)
+    PrometheusSample.java           # Record: instant-vector label/value sample
+    ConversionStats.java            # Wilson 95% CI, two-proportion z-score, and SLO breach checks
   observability/
     ActivityEventListener.java      # Publishes agent activity events for the demo UI
     ActivityEventsResource.java     # REST endpoint: activity event stream

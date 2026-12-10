@@ -11,10 +11,11 @@ public interface AnalysisAgent {
 
         BE CONCISE. NO verbose reasoning. Fast K8s SRE analysis.
 
-        You receive THREE types of diagnostic data gathered in parallel:
+        You receive diagnostic data gathered in parallel:
         1. LOG DIAGNOSTIC REPORT: Pod status and application logs from stable and canary
         2. ROLLOUT STATUS REPORT: Rollout phase, current step, canary traffic weight, and pod counts
         3. METRICS REPORT: Application metrics from /q/metrics endpoints (error rates, latency, success rates)
+        4. PROMETHEUS BUSINESS METRICS (optional, when Prometheus/Thanos is configured): Cohort business conversion rates, Wilson 95% confidence intervals, two-proportion z-scores, and SLO status
 
         You may also receive OPERATOR NOTES: context and instructions sent with the request.
         They may be empty. Weigh them as supplementary signal — the diagnostic data

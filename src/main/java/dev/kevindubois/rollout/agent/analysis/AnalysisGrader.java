@@ -267,6 +267,7 @@ public class AnalysisGrader {
     private static final Pattern HEAP_RATIO = Pattern.compile("(?i)heapUsed=([0-9.]+)MB/([0-9.]+)MB");
     private static final Pattern BUSINESS_LINE = Pattern.compile(
             "(?i)stable\\s+\\w+=([0-9.]+)%.*canary\\s+\\w+=([0-9.]+)%.*SLO>=([0-9.]+)%");
+    private static final Pattern BUSINESS_Z = Pattern.compile("(?i)\\bz=(-?[0-9]+(?:\\.[0-9]+)?)");
 
     /**
      * Deterministic Java threshold checks over the quantitative metrics report.
@@ -288,6 +289,7 @@ public class AnalysisGrader {
         Double canaryConv = null;
         Double stableConv = null;
         Double businessSlo = null;
+        Double businessZ = null;
 
         for (String rawLine : metricsReport.split("\n")) {
             String line = rawLine.trim();
@@ -316,6 +318,10 @@ public class AnalysisGrader {
                     stableConv = Double.parseDouble(bm.group(1));
                     canaryConv = Double.parseDouble(bm.group(2));
                     businessSlo = Double.parseDouble(bm.group(3));
+                }
+                var zm = BUSINESS_Z.matcher(line);
+                if (zm.find()) {
+                    businessZ = Double.parseDouble(zm.group(1));
                 }
             }
         }
@@ -387,7 +393,10 @@ public class AnalysisGrader {
             checks.put("canary_conversion_pct", canaryConv);
             checks.put("stable_conversion_pct", stableConv);
             checks.put("business_slo_pct", businessSlo);
-            if (canaryConv < businessSlo) {
+            if (businessZ != null) {
+                checks.put("business_z_score", round2(businessZ));
+            }
+            if (canaryConv < businessSlo || (businessZ != null && businessZ <= -1.96 && canaryConv < stableConv)) {
                 breaches.add("business_conversion_below_slo");
             }
         }
