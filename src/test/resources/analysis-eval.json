@@ -303,6 +303,21 @@
       }
     },
     {
+      "name": "silent-business-regression-zero-signups-30s-window",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nINFO POST /api/signup 200 OK (41ms)\nCANARY POD: quarkus-demo-canary-8x2m9 - Running - Ready: 1/1\nCANARY LOGS:\nINFO Application started (v2.3.0)\nINFO POST /api/signup 200 OK (42ms)\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 2\nTRAFFIC: canary 30%, stable 70%\nPODS: stable 7, canary 3\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=12000, successRate=99.60%, errorRate=0.40%, p95=44.0ms, p99=105.0ms\nCANARY METRICS: totalRequests=1400, successRate=99.60%, errorRate=0.40%, p95=45.0ms, p99=108.0ms\n=== END ===\n=== PROMETHEUS BUSINESS METRICS (window 30s) ===\nBUSINESS METRICS: stable signupConversionRate=42.0% (504/1200, CI95=[39.2%,44.8%]), canary signupConversionRate=0.0% (0/320, CI95=[0.0%,1.2%]), z=-14.20, SLO>=30.0%\nBUSINESS ALERT: canary signup conversion regression detected (sloBreached=true, statisticallySignificantDrop=true)\nPROMETHEUS HTTP (30s): stable requests=2400 (5xx=0.40%), canary requests=640 (5xx=0.40%)\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "CODE_BUG",
+        "minConfidence": 70,
+        "rootCauseContains": "signup",
+        "expectedAction": "repair",
+        "expectedFailureMode": "business_regression",
+        "evidenceSufficient": true
+      }
+    },
+    {
       "name": "operational-oom-killed-canary",
       "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: quarkus-demo-stable-7d9f6 - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Application started (v1.0.0)\nINFO Processing requests normally\nCANARY POD: quarkus-demo-canary-4v8p1 - Running - Ready: 0/1 (LastState: OOMKilled, restarts=3)\nCANARY LOGS:\nWARN Heap usage above 92%: 472MB / 512MB\nERROR java.lang.OutOfMemoryError: Java heap space - Terminating due to java.lang.OutOfMemoryError\n=== END ===",
       "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: quarkus-demo (namespace quarkus-demo)\nPHASE: Progressing\nSTEP INDEX: 1\nTRAFFIC: canary 10%, stable 90%\nPODS: stable 9, canary 1\n=== END ===",

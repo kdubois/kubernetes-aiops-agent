@@ -98,12 +98,17 @@ public class AnalysisService {
         String diagnosticReport = workflow.agenticScope().readState("diagnosticReport", "");
         String rolloutReport = workflow.agenticScope().readState("rolloutReport", "");
         String metricsReport = workflow.agenticScope().readState("metricsReport", "");
+        String prometheusReport = workflow.agenticScope().readState("prometheusReport", "");
+        String combinedMetricsReport = (prometheusReport != null && !prometheusReport.isBlank())
+                ? metricsReport + "\n" + prometheusReport
+                : metricsReport;
 
         // narrative order: analysis conclusion with its self-reported
         // confidence → quality check on it → escalation if disputed →
         // escalated conclusion with confidence → quality check on that →
         // deterministic routing + decision → remediation.
-        Optional<GraderVerdict> verdict = analysisGrader.grade(result, diagnosticReport, rolloutReport, metricsReport);
+        Optional<GraderVerdict> verdict = analysisGrader.grade(
+                result, diagnosticReport, rolloutReport, combinedMetricsReport);
         activityEvents.analysisSummary(result, activityEvents.analysisModelLabel());
         activityEvents.analysisConfidence(result.confidence());
         publishQualityCheck(verdict, result.confidence());
@@ -116,7 +121,7 @@ public class AnalysisService {
                         disputedProb);
                 activityEvents.analysisEscalated(disputedProb, result, escalated);
                 result = escalated;
-                verdict = analysisGrader.grade(result, diagnosticReport, rolloutReport, metricsReport);
+                verdict = analysisGrader.grade(result, diagnosticReport, rolloutReport, combinedMetricsReport);
                 activityEvents.analysisSummary(result, activityEvents.secondOpinionModelLabel());
                 activityEvents.analysisConfidence(result.confidence());
                 publishQualityCheck(verdict, result.confidence());

@@ -9,12 +9,13 @@ import dev.langchain4j.agentic.declarative.ParallelAgent;
 public interface AnalysisDataAgent {
 
     @ParallelAgent(
-        description = "Fetches pod diagnostics, rollout status, and application metrics in parallel",
+        description = "Fetches pod diagnostics, rollout status, application metrics, and Prometheus business metrics in parallel",
         outputKey = "diagnosticData",
         subAgents = {
             DiagnosticsDataAgent.class,
             RolloutStatusDataAgent.class,
-            MetricsDataAgent.class
+            MetricsDataAgent.class,
+            PrometheusDataAgent.class
         }
     )
     String fetchData(String message, String namespace, String stableSelector, String canarySelector);
