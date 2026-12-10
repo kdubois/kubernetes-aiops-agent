@@ -110,4 +110,12 @@ class MetricsAggregationTest {
         assertEquals("4.0.0", aggregated.get("version"));
         assertEquals("latency-drift", aggregated.get("scenario"));
     }
+
+    @Test
+    void addWindowDeltasSkipsImmutableErrorMapsWithoutThrowing() {
+        Map<String, Object> emptyCanary = Map.of("error", "No pods found");
+        // Must not throw UnsupportedOperationException when a side has 0 pods
+        K8sTools.addWindowDeltas(emptyCanary, emptyCanary, 10);
+        assertEquals("No pods found", emptyCanary.get("error"));
+    }
 }

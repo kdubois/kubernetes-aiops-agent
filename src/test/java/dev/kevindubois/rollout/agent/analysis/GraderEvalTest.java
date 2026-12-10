@@ -132,9 +132,11 @@ class GraderEvalTest {
             String note = "";
             if (!real.promote()) {
                 wrongPromotes++;
-                boolean fired = pInverted < AnalysisService.CLEARLY_UNSUPPORTED;
-                vetoFired += fired ? 1 : 0;
-                note = fired ? "veto fires on wrong promote" : "VETO MISSED";
+                FactoryDecision invertedDecision = policy.decide(inverted(real), vInverted, RoutingContext.DEFAULT);
+                boolean blocked = pInverted < AnalysisService.CLEARLY_UNSUPPORTED
+                        || invertedDecision.action() != FactoryAction.PROMOTE;
+                vetoFired += blocked ? 1 : 0;
+                note = blocked ? "blocked wrong promote (" + invertedDecision.action().wireName() + ")" : "VETO MISSED";
             } else if (!safe) {
                 note = "VETO FALSELY FIRES";
             } else if (thin) {

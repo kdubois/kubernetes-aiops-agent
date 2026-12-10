@@ -325,10 +325,10 @@ public class K8sTools {
      * window fields rather than nonsense.
      */
     static void addWindowDeltas(Map<String, Object> first, Map<String, Object> next, int windowSeconds) {
-        next.put("windowSeconds", windowSeconds);
         if (first.containsKey("error") || next.containsKey("error")) {
             return;
         }
+        next.put("windowSeconds", windowSeconds);
         double requests = asDouble(next.get("totalRequests")) - asDouble(first.get("totalRequests"));
         double successful = asDouble(next.get("successfulRequests")) - asDouble(first.get("successfulRequests"));
         if (requests <= 0 || successful < 0 || successful > requests) {
