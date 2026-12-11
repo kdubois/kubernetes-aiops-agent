@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Validates the structure of the labelled evaluation set. Always runs; calls no model.
+ * Validates the structure of the labelled evaluation and calibration holdout sets.
+ * Always runs; calls no model.
  */
 class AnalysisEvalSetTest {
 
@@ -22,9 +23,14 @@ class AnalysisEvalSetTest {
 
     @Test
     void evalCasesAreWellFormed() {
-        List<AnalysisEvalCases.EvalCase> cases = AnalysisEvalCases.load();
+        validateSet("/analysis-eval.json");
+        validateSet("/calibration-holdout.json");
+    }
 
-        assertFalse(cases.isEmpty(), "the evaluation set must contain at least one case");
+    private void validateSet(String resourcePath) {
+        List<AnalysisEvalCases.EvalCase> cases = AnalysisEvalCases.load(resourcePath);
+
+        assertFalse(cases.isEmpty(), resourcePath + " must contain at least one case");
 
         for (AnalysisEvalCases.EvalCase evalCase : cases) {
             String name = evalCase.name();
@@ -65,14 +71,13 @@ class AnalysisEvalSetTest {
                 .map(AnalysisEvalCases.EvalCase::name)
                 .toList();
 
-        // Core rollout scenarios plus Phase 1 System One routing cases
         assertTrue(names.contains("healthy-canary"));
         assertTrue(names.contains("npe-in-canary"));
         assertTrue(names.contains("memory-leak-in-canary"));
         assertTrue(names.contains("latency-drift-in-canary"));
-        assertTrue(names.contains("silent-business-regression-signup-drop"));
+        assertTrue(names.contains("silent-business-regression-zero-signups-30s-window"));
         assertTrue(names.contains("operational-oom-killed-canary"));
-        assertTrue(names.contains("noisy-healthy-rollout-minor-jitter"));
+        assertTrue(names.contains("healthy-canary-benign-warnings"));
         assertTrue(names.stream().anyMatch(n -> n.startsWith("early-canary")));
     }
 }

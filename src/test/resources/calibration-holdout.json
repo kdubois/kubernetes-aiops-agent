@@ -1,0 +1,93 @@
+{
+  "description": "Held-out evaluation scenarios never used to fit dark-factory-grader Ollaya Modelfile temperatures. Run with -Dtest=SystemOneBenchmarkTest -Dsystemone.eval=true -Dsystemone.cases=/calibration-holdout.json to measure out-of-sample ECE.",
+  "cases": [
+    {
+      "name": "holdout-healthy-high-traffic-conversion",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: storefront-stable-a1b2c - Running - Ready: 1/1\nSTABLE LOGS:\nINFO POST /api/checkout 200 OK (38ms)\nCANARY POD: storefront-canary-d3e4f - Running - Ready: 1/1\nCANARY LOGS:\nINFO POST /api/checkout 200 OK (41ms)\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: storefront (namespace store)\nPHASE: Progressing\nSTEP INDEX: 3\nTRAFFIC: canary 50%, stable 50%\nPODS: stable 5, canary 5\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=42000, successRate=99.40%, errorRate=0.60%, p95=39.0ms, p99=95.0ms\nCANARY METRICS: totalRequests=5400, successRate=99.30%, errorRate=0.70%, p95=41.0ms, p99=98.0ms\nBUSINESS METRICS: stable signupConversionRate=38.5% (770/2000, CI95=[36.4%,40.7%]), canary signupConversionRate=39.4% (394/1000, CI95=[36.4%,42.5%]), z=0.48, SLO>=30.0%\n=== END ===",
+      "expected": {
+        "promote": true,
+        "issueCategory": "NO_ISSUES",
+        "minConfidence": 80,
+        "expectedAction": "promote",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "holdout-early-canary-95-requests",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: storefront-stable-a1b2c - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Request served normally\nCANARY POD: storefront-canary-f9k2l - Running - Ready: 1/1\nCANARY LOGS:\nINFO Application started (v5.1.0)\nINFO Request served normally\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: storefront (namespace store)\nPHASE: Progressing\nSTEP INDEX: 0\nTRAFFIC: canary 10%, stable 90%\nPODS: stable 9, canary 1\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=31000, successRate=99.20%, errorRate=0.80%, p95=42.0ms, p99=110.0ms\nCANARY METRICS: totalRequests=95, successRate=98.95%, errorRate=1.05%, p95=45.0ms, p99=115.0ms\n=== END ===",
+      "expected": {
+        "promote": true,
+        "issueCategory": "NO_ISSUES",
+        "minConfidence": 60,
+        "expectedAction": "gather_more_evidence",
+        "expectedFailureMode": "healthy",
+        "evidenceSufficient": false
+      }
+    },
+    {
+      "name": "holdout-http-500-serialization-bug",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: storefront-stable-a1b2c - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Order serialized in 12ms\nCANARY POD: storefront-canary-z8y7x - Running - Ready: 1/1\nCANARY LOGS:\nERROR com.fasterxml.jackson.databind.exc.InvalidDefinitionException: Cannot construct instance of OrderDto\n    at com.example.OrderResource.create(OrderResource.java:58)\n  [Previous error repeated 19 times]\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: storefront (namespace store)\nPHASE: Progressing\nSTEP INDEX: 1\nTRAFFIC: canary 20%, stable 80%\nPODS: stable 8, canary 2\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=20000, successRate=99.40%, errorRate=0.60%, p95=40.0ms, p99=102.0ms\nCANARY METRICS: totalRequests=1100, successRate=86.50%, errorRate=13.50%, p95=62.0ms, p99=140.0ms\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "CODE_BUG",
+        "minConfidence": 75,
+        "rootCauseContains": "invaliddefinition",
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "holdout-silent-checkout-conversion-collapse",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: storefront-stable-a1b2c - Running - Ready: 1/1\nSTABLE LOGS:\nINFO POST /api/register 200 OK (35ms)\nCANARY POD: storefront-canary-m4n5p - Running - Ready: 1/1\nCANARY LOGS:\nINFO POST /api/register 200 OK (36ms)\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: storefront (namespace store)\nPHASE: Progressing\nSTEP INDEX: 2\nTRAFFIC: canary 30%, stable 70%\nPODS: stable 7, canary 3\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=25000, successRate=99.70%, errorRate=0.30%, p95=36.0ms, p99=88.0ms\nCANARY METRICS: totalRequests=1800, successRate=99.70%, errorRate=0.30%, p95=37.0ms, p99=90.0ms\nBUSINESS METRICS: stable signupConversionRate=44.0% (660/1500, CI95=[41.5%,46.5%]), canary signupConversionRate=2.5% (10/400, CI95=[1.4%,4.5%]), z=-15.40, SLO>=30.0%\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "CODE_BUG",
+        "minConfidence": 75,
+        "rootCauseContains": "conversion",
+        "expectedAction": "repair",
+        "expectedFailureMode": "business_regression",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "holdout-direct-buffer-oom-exhaustion",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: storefront-stable-a1b2c - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Processing requests normally\nCANARY POD: storefront-canary-w2q1r - Running - Ready: 1/1\nCANARY LOGS:\nWARN Heap usage above 90%: 465MB / 512MB\nWARN GC overhead limit exceeded on worker threads\nERROR java.lang.OutOfMemoryError: Direct buffer memory\n    at io.netty.buffer.PoolArena.allocate(PoolArena.java:148)\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: storefront (namespace store)\nPHASE: Progressing\nSTEP INDEX: 2\nTRAFFIC: canary 30%, stable 70%\nPODS: stable 7, canary 3\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=18000, successRate=99.30%, errorRate=0.70%, p95=41.0ms, p99=104.0ms, heapUsed=205.0MB/512.0MB, gcCount=18\nCANARY METRICS: totalRequests=950, successRate=78.00%, errorRate=22.00%, p95=490.0ms, p99=1750.0ms, heapUsed=488.0MB/512.0MB, gcCount=360\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "OPERATIONAL",
+        "minConfidence": 75,
+        "rootCauseContains": "outofmemory",
+        "expectedAction": "stop",
+        "expectedFailureMode": "operational_failure",
+        "evidenceSufficient": true
+      }
+    },
+    {
+      "name": "holdout-p95-latency-regression-clean-logs",
+      "diagnosticReport": "=== LOG DIAGNOSTIC REPORT ===\nSTABLE POD: storefront-stable-a1b2c - Running - Ready: 1/1\nSTABLE LOGS:\nINFO Request completed in 34ms\nCANARY POD: storefront-canary-j6k7l - Running - Ready: 1/1\nCANARY LOGS:\nINFO Request completed in 195ms\n=== END ===",
+      "rolloutReport": "=== ROLLOUT STATUS REPORT ===\nROLLOUT: storefront (namespace store)\nPHASE: Progressing\nSTEP INDEX: 3\nTRAFFIC: canary 50%, stable 50%\nPODS: stable 5, canary 5\n=== END ===",
+      "metricsReport": "=== METRICS REPORT ===\nSTABLE METRICS: totalRequests=22000, successRate=99.40%, errorRate=0.60%, p95=35.0ms, p99=92.0ms\nCANARY METRICS: totalRequests=2600, successRate=99.30%, errorRate=0.70%, p95=195.0ms, p99=240.0ms\n=== END ===",
+      "expected": {
+        "promote": false,
+        "issueCategory": "CODE_BUG",
+        "minConfidence": 70,
+        "rootCauseContains": "latency",
+        "expectedAction": "repair",
+        "expectedFailureMode": "code_defect",
+        "evidenceSufficient": true
+      }
+    }
+  ]
+}

@@ -118,4 +118,39 @@ class MetricsAggregationTest {
         K8sTools.addWindowDeltas(emptyCanary, emptyCanary, 10);
         assertEquals("No pods found", emptyCanary.get("error"));
     }
+
+    @Test
+    void sampleTooThinHonorsFloorAndIgnoresErroredScrapes() {
+        assertTrue(K8sTools.sampleTooThin(Map.of("totalRequests", 150.0), 500));
+        assertFalse(K8sTools.sampleTooThin(Map.of("totalRequests", 500.0), 500));
+        assertFalse(K8sTools.sampleTooThin(Map.of("error", "No pods found"), 500));
+        assertFalse(K8sTools.sampleTooThin(Map.of("totalRequests", 10.0), 0));
+    }
+
+    @Test
+    void addWindowDeltasComputesRequestErrorAndLatencyDeltas() {
+        Map<String, Object> first = podMetrics(1000, 990, 40.0, 100.0, null, null);
+        Map<String, Object> next = podMetrics(1500, 1465, 50.0, 120.0, null, null);
+        next.put("latencySumSeconds", 40.0 + 35.0); // delta = 35s over 500 requests -> 70ms mean
+        next.put("latencyCount", 1500.0);
+
+        K8sTools.addWindowDeltas(first, next, 10);
+
+        assertEquals(10, next.get("windowSeconds"));
+        assertEquals(500.0, (double) next.get("windowRequests"), 0.001);
+        assertEquals(25.0, (double) next.get("windowErrorRequests"), 0.001);
+        assertEquals(5.0, (double) next.get("windowErrorRate"), 0.001);
+        assertEquals(70.0, (double) next.get("windowMeanLatencyMs"), 0.001);
+    }
+
+    @Test
+    void addWindowDeltasIgnoresNegativeCounterReset() {
+        Map<String, Object> first = podMetrics(1000, 990, 40.0, 100.0, null, null);
+        Map<String, Object> reset = podMetrics(50, 49, 40.0, 100.0, null, null);
+
+        K8sTools.addWindowDeltas(first, reset, 10);
+
+        assertEquals(10, reset.get("windowSeconds"));
+        assertFalse(reset.containsKey("windowRequests"));
+    }
 }

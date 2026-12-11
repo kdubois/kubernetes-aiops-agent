@@ -27,6 +27,8 @@ public class WireMockExtension implements QuarkusTestResourceLifecycleManager {
                 "quarkus.langchain4j.openai.remediation.base-url", baseUrl + "/v1",
                 "quarkus.langchain4j.openai.remediation.api-key", "test-key",
                 "remediation.agent.url", baseUrl,
+                "observability.prometheus.url", baseUrl,
+                "observability.prometheus.timeout-seconds", "2",
                 "github.token", "test-token"
         );
     }

@@ -285,6 +285,71 @@ class AnalysisPipelineTest {
     }
 
     @Test
+    @DisplayName("Prometheus silent signup conversion drop with healthy HTTP 200 → flows into LLM, grader, and repair")
+    void prometheusSilentBusinessRegression_shouldRollbackAndDelegateRepair() {
+        stubK8s(healthyDiagnostics(), healthyMetrics());
+        var wm = WireMockExtension.server;
+        wm.stubFor(get(urlPathEqualTo("/api/v1/query"))
+                .withQueryParam("query", containing("signup_attempts_total"))
+                .willReturn(okJson("""
+                        {"status":"success","data":{"resultType":"vector","result":[
+                          {"metric":{"role":"stable"},"value":[1700000000,"1200"]},
+                          {"metric":{"role":"canary"},"value":[1700000000,"320"]}
+                        ]}}""")));
+        wm.stubFor(get(urlPathEqualTo("/api/v1/query"))
+                .withQueryParam("query", containing("signup_completed_total"))
+                .willReturn(okJson("""
+                        {"status":"success","data":{"resultType":"vector","result":[
+                          {"metric":{"role":"stable"},"value":[1700000000,"504"]},
+                          {"metric":{"role":"canary"},"value":[1700000000,"0"]}
+                        ]}}""")));
+        wm.stubFor(get(urlPathEqualTo("/api/v1/query"))
+                .withQueryParam("query", containing("http_server_requests_seconds_count"))
+                .willReturn(okJson("""
+                        {"status":"success","data":{"resultType":"vector","result":[
+                          {"metric":{"role":"stable"},"value":[1700000000,"2400"]},
+                          {"metric":{"role":"canary"},"value":[1700000000,"640"]}
+                        ]}}""")));
+
+        stubLlm("""
+                {"promote":false,"confidence":96,\
+                "analysis":"HTTP 200 and logs are clean but canary signupConversionRate dropped to 0.0% (0/320) vs stable 42.0%.",\
+                "rootCause":"Silent signup conversion regression on canary pods",\
+                "remediation":"Inspect signup handler on canary",\
+                "summary":"Canary signup conversion collapsed to 0% - rollback",\
+                "issueCategory":"CODE_BUG",\
+                "suspectClasses":[]}""");
+        stubRemediationAgent("""
+                {"status":"success","prLink":"https://github.com/test-owner/test-repo/pull/99",\
+                "issueLink":null,"branch":"fix/signup-bug","filesChanged":1,\
+                "testSummary":"Tests run: 8, Failures: 0","sandbox":"remediation-99",\
+                "model":"test-model","message":null}""");
+
+        GraderVerdict verdict = GraderVerdict.of(0.05, 0.97, FailureMode.BUSINESS_REGRESSION, 0.94);
+        when(analysisGrader.grade(any(), any(), any(), any())).thenReturn(Optional.of(verdict));
+
+        var response = postAnalyze(NAMESPACE, "https://github.com/test-owner/test-repo");
+
+        assertThat(response.promote()).isFalse();
+        assertThat(response.action()).isEqualTo("repair");
+
+        // Verify the LLM received the Java-computed Prometheus business metrics report
+        wm.verify(postRequestedFor(urlPathEqualTo("/v1/chat/completions"))
+                .withRequestBody(containing("PROMETHEUS BUSINESS METRICS"))
+                .withRequestBody(containing("canary signupConversionRate=0.0% (0/320")));
+
+        // Verify AnalysisGrader received the combined metrics report containing BUSINESS METRICS
+        ArgumentCaptor<String> metricsCaptor = ArgumentCaptor.forClass(String.class);
+        verify(analysisGrader).grade(any(), any(), any(), metricsCaptor.capture());
+        assertThat(metricsCaptor.getValue())
+                .contains("BUSINESS METRICS:")
+                .contains("canary signupConversionRate=0.0% (0/320");
+
+        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() ->
+                verify(activityEvents).remediationCompleted("https://github.com/test-owner/test-repo/pull/99"));
+    }
+
+    @Test
     @DisplayName("Grader unavailable → falls back to the self-reported confidence, no pause")
     void graderUnavailable_fallsBackToSelfReportedConfidence() {
         stubK8s(healthyDiagnostics(), healthyMetrics());
