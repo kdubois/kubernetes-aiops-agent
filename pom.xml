@@ -84,7 +84,7 @@
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
-            <artifactId>quarkus-container-image-podman</artifactId>
+            <artifactId>quarkus-container-image-jib</artifactId>
         </dependency>
 
         <!-- LangChain4j -->
